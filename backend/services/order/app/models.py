@@ -1,0 +1,66 @@
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+from sqlalchemy import (
+    CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String,
+    UniqueConstraint, Uuid, func,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("customer_id", "idempotency_key", name="uq_orders_customer_key"),
+        CheckConstraint(
+            "status IN ('CHECKOUT_PENDING', 'PENDING_PAYMENT', 'CHECKOUT_FAILED', "
+            "'CANCEL_PENDING', 'CANCELLED', 'PAYMENT_PENDING', 'PAYMENT_CONFIRMING', "
+            "'PAYMENT_RELEASING', 'PAID', 'PAYMENT_FAILED')", name="ck_orders_status",
+        ),
+        CheckConstraint("currency = 'VND'", name="ck_orders_currency"),
+        CheckConstraint("payment_status IS NULL OR payment_status IN ('SUCCEEDED', 'FAILED')", name="ck_orders_payment_status"),
+        CheckConstraint("payment_outcome IS NULL OR payment_outcome IN ('success', 'failure')", name="ck_orders_payment_outcome"),
+        CheckConstraint("total_amount > 0", name="ck_orders_total_positive"),
+        Index("ix_orders_customer_created", "customer_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    customer_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(26, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="VND", server_default="VND")
+    payment_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    payment_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    payment_outcome: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+    items: Mapped[list["OrderItem"]] = relationship(
+        back_populates="order", cascade="all, delete-orphan", order_by="OrderItem.product_id"
+    )
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="ck_order_items_quantity_positive"),
+        CheckConstraint("unit_price > 0", name="ck_order_items_price_positive"),
+    )
+
+    order_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE"), primary_key=True
+    )
+    # References Catalog through HTTP; there is no foreign key across databases.
+    product_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    product_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    order: Mapped[Order] = relationship(back_populates="items")

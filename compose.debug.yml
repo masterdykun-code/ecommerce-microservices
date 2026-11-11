@@ -1,0 +1,20 @@
+# Opt in to direct service ports for local debugging. Never publish this override.
+services:
+  product-service:
+    ports:
+      - "127.0.0.1:${PRODUCT_SERVICE_PORT:-8001}:8000"
+  cart-service:
+    ports:
+      - "127.0.0.1:${CART_SERVICE_PORT:-8002}:8000"
+  order-service:
+    ports:
+      - "127.0.0.1:${ORDER_SERVICE_PORT:-8003}:8000"
+  payment-service:
+    ports:
+      - "127.0.0.1:${PAYMENT_SERVICE_PORT:-8004}:8000"
+  auth-service:
+    ports:
+      - "127.0.0.1:${AUTH_SERVICE_PORT:-8005}:8000"
+  review-service:
+    ports:
+      - "127.0.0.1:${REVIEW_SERVICE_PORT:-8006}:8000"

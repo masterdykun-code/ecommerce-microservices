@@ -1,0 +1,8 @@
+# Run from the repository root: python -m pip install -r backend/requirements-dev.txt
+-e ./backend/shared/security
+-r services/auth/requirements-dev.txt
+-r services/product/requirements-dev.txt
+-r services/cart/requirements-dev.txt
+-r services/order/requirements-dev.txt
+-r services/payment/requirements-dev.txt
+-r services/review/requirements-dev.txt

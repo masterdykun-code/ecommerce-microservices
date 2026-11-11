@@ -1,0 +1,267 @@
+x-jwt-environment: &jwt-environment
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-demo-jwt-secret-change-before-deployment}
+  JWT_ISSUER: cloud-ecommerce-auth
+  JWT_AUDIENCE: cloud-ecommerce
+
+services:
+  product-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${PRODUCT_DB_NAME:-product_db}
+      POSTGRES_USER: ${PRODUCT_DB_USER:-product}
+      POSTGRES_PASSWORD: ${PRODUCT_DB_PASSWORD:-product_dev_password}
+    volumes:
+      - product_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PRODUCT_DB_USER:-product} -d ${PRODUCT_DB_NAME:-product_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  product-service:
+    build:
+      context: .
+      dockerfile: backend/services/product/Dockerfile
+    environment:
+      <<: *jwt-environment
+      DATABASE_URL: postgresql+psycopg://${PRODUCT_DB_USER:-product}:${PRODUCT_DB_PASSWORD:-product_dev_password}@product-db:5432/${PRODUCT_DB_NAME:-product_db}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local-demo-internal-token}
+    expose:
+      - "8000"
+    depends_on:
+      product-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
+  cart-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${CART_DB_NAME:-cart_db}
+      POSTGRES_USER: ${CART_DB_USER:-cart}
+      POSTGRES_PASSWORD: ${CART_DB_PASSWORD:-cart_dev_password}
+    volumes:
+      - cart_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CART_DB_USER:-cart} -d ${CART_DB_NAME:-cart_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  cart-service:
+    build:
+      context: .
+      dockerfile: backend/services/cart/Dockerfile
+    environment:
+      <<: *jwt-environment
+      DATABASE_URL: postgresql+psycopg://${CART_DB_USER:-cart}:${CART_DB_PASSWORD:-cart_dev_password}@cart-db:5432/${CART_DB_NAME:-cart_db}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local-demo-internal-token}
+      PRODUCT_SERVICE_URL: http://product-service:8000
+      CATALOG_TIMEOUT_SECONDS: ${CATALOG_TIMEOUT_SECONDS:-3}
+    expose:
+      - "8000"
+    depends_on:
+      cart-db:
+        condition: service_healthy
+      product-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
+  order-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${ORDER_DB_NAME:-order_db}
+      POSTGRES_USER: ${ORDER_DB_USER:-orders}
+      POSTGRES_PASSWORD: ${ORDER_DB_PASSWORD:-order_dev_password}
+    volumes:
+      - order_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${ORDER_DB_USER:-orders} -d ${ORDER_DB_NAME:-order_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  order-service:
+    build:
+      context: .
+      dockerfile: backend/services/order/Dockerfile
+    environment:
+      <<: *jwt-environment
+      DATABASE_URL: postgresql+psycopg://${ORDER_DB_USER:-orders}:${ORDER_DB_PASSWORD:-order_dev_password}@order-db:5432/${ORDER_DB_NAME:-order_db}
+      PRODUCT_SERVICE_URL: http://product-service:8000
+      CART_SERVICE_URL: http://cart-service:8000
+      PAYMENT_SERVICE_URL: http://payment-service:8000
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local-demo-internal-token}
+      SERVICE_TIMEOUT_SECONDS: ${SERVICE_TIMEOUT_SECONDS:-3}
+    expose:
+      - "8000"
+    depends_on:
+      order-db:
+        condition: service_healthy
+      product-service:
+        condition: service_healthy
+      cart-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
+  payment-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${PAYMENT_DB_NAME:-payment_db}
+      POSTGRES_USER: ${PAYMENT_DB_USER:-payments}
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_dev_password}
+    volumes:
+      - payment_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PAYMENT_DB_USER:-payments} -d ${PAYMENT_DB_NAME:-payment_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: backend/services/payment/Dockerfile
+    environment:
+      <<: *jwt-environment
+      DATABASE_URL: postgresql+psycopg://${PAYMENT_DB_USER:-payments}:${PAYMENT_DB_PASSWORD:-payment_dev_password}@payment-db:5432/${PAYMENT_DB_NAME:-payment_db}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local-demo-internal-token}
+    expose:
+      - "8000"
+    depends_on:
+      payment-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
+  auth-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${AUTH_DB_NAME:-auth_db}
+      POSTGRES_USER: ${AUTH_DB_USER:-auth}
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:-auth_dev_password}
+    volumes:
+      - auth_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AUTH_DB_USER:-auth} -d ${AUTH_DB_NAME:-auth_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: backend/services/auth/Dockerfile
+    environment:
+      <<: *jwt-environment
+      DATABASE_URL: postgresql+psycopg://${AUTH_DB_USER:-auth}:${AUTH_DB_PASSWORD:-auth_dev_password}@auth-db:5432/${AUTH_DB_NAME:-auth_db}
+      ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-30}
+    expose:
+      - "8000"
+    depends_on:
+      auth-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
+  review-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${REVIEW_DB_NAME:-review_db}
+      POSTGRES_USER: ${REVIEW_DB_USER:-reviews}
+      POSTGRES_PASSWORD: ${REVIEW_DB_PASSWORD:-review_dev_password}
+    volumes:
+      - review_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${REVIEW_DB_USER:-reviews} -d ${REVIEW_DB_NAME:-review_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  review-service:
+    build:
+      context: .
+      dockerfile: backend/services/review/Dockerfile
+    environment:
+      <<: *jwt-environment
+      DATABASE_URL: postgresql+psycopg://${REVIEW_DB_USER:-reviews}:${REVIEW_DB_PASSWORD:-review_dev_password}@review-db:5432/${REVIEW_DB_NAME:-review_db}
+      PRODUCT_SERVICE_URL: http://product-service:8000
+      ORDER_SERVICE_URL: http://order-service:8000
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local-demo-internal-token}
+      SERVICE_TIMEOUT_SECONDS: ${SERVICE_TIMEOUT_SECONDS:-3}
+    expose:
+      - "8000"
+    depends_on:
+      review-db:
+        condition: service_healthy
+      product-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    environment:
+      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-10r/m}
+      UPSTREAM_READ_TIMEOUT: ${GATEWAY_READ_TIMEOUT:-15s}
+    ports:
+      - "${GATEWAY_BIND_ADDRESS:-127.0.0.1}:${GATEWAY_PORT:-8080}:80"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      product-service:
+        condition: service_healthy
+      cart-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+      review-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  product_postgres_data:
+  cart_postgres_data:
+  order_postgres_data:
+  payment_postgres_data:
+  auth_postgres_data:
+  review_postgres_data:

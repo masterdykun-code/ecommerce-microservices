@@ -1,0 +1,81 @@
+# Mộc — storefront React + Vite
+
+Giao diện tiếng Việt cho project hiện tại: nền kem, xanh olive, typography Be Vietnam Pro + Lora tự lưu trữ, ảnh thật, khoảng cách thoáng và lưới sản phẩm bốn cột trên desktop/hai cột trên điện thoại. Không cần tài khoản dịch vụ bên ngoài để chạy giao diện.
+
+## Chạy giao diện
+
+Từ thư mục gốc, dùng Node.js 24 trở lên:
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Mở **http://127.0.0.1:5173**. Vite chuyển các request API sang **http://127.0.0.1:8080**; đổi backend qua biến `API_PROXY_TARGET` nếu cần. Không cấu hình URL nội bộ Docker trong trình duyệt. Nếu backend chưa chạy hoặc catalog trống, trang hiển thị bộ sưu tập mẫu có nhãn rõ và khóa nút mua; đây không phải dữ liệu đã lưu vào database.
+
+Chạy đầy đủ với PostgreSQL bằng Compose từ thư mục gốc:
+
+```powershell
+docker compose up -d --build
+docker compose exec auth-service python -m app.create_admin --email admin@example.com
+python scripts/seed-demo.py --email admin@example.com
+```
+
+Mật khẩu admin được nhập tương tác, không có tài khoản/mật khẩu mặc định trong ứng dụng. Mở **http://localhost:8080** để dùng bản production: Dockerfile gateway build frontend rồi Nginx phục vụ cả web và API cùng origin, không thêm container frontend. Migration Product `0003_product_presentation` bổ sung danh mục và ảnh; các sản phẩm cũ giữ giá/tồn kho, danh mục mặc định `Khác`. Script seed chỉ tạo những tên chưa có, không ghi đè giá/tồn kho hiện hữu. Không chạy seed đồng thời từ nhiều cửa sổ.
+
+## Những phần đã kết nối API
+
+| Giao diện | Hành vi |
+|---|---|
+| `/` | Catalog thật, tìm kiếm tên/mô tả, lọc danh mục, sắp xếp giá/mới nhất |
+| `/san-pham/:id` | Chi tiết, tồn kho, chọn số lượng, đánh giá đã xác minh mua hàng |
+| Đăng nhập/tạo tài khoản | `/auth/register`, `/auth/login`, `/auth/me`; role do server xác định |
+| Giỏ hàng bên phải | Đọc/thêm/sửa/xóa; kiểm tra lại tồn kho từ server |
+| Đặt hàng/thanh toán | Checkout idempotency, chọn kết quả demo thành công/thất bại, phục hồi request chưa rõ kết quả |
+| `/don-hang` | Đơn của chính mình, tiếp tục thanh toán, hủy đơn phù hợp trạng thái, xác nhận lại checkout đang chờ |
+| `/quan-ly` | Tài khoản admin tạo/sửa/xóa sản phẩm, giá, tồn kho, danh mục, URL ảnh |
+
+API thay đổi kèm giao diện: Product thêm `category`, `image_url`, query `category`; Order thêm `POST /orders/{id}/retry-checkout` body `{}` để chủ đơn tiếp tục **cùng** thao tác đã lưu. API kiểm tra quyền và trạng thái trên server. Không tạo đơn mới khi khôi phục đơn đang chờ.
+
+JWT lưu trong `sessionStorage`, không lưu mật khẩu; đăng xuất/xóa phiên khi token không hợp lệ. Thanh toán chỉ báo thành công khi `status=PAID` **và** `payment_status=SUCCEEDED`. `HTTP 200` với `PAYMENT_FAILED` vẫn là thất bại. Khóa checkout/lựa chọn thanh toán giữ trong phiên để thử lại cùng thao tác khi mất phản hồi. Giỏ không tự xóa sau thanh toán: chỉ dọn khi người dùng bấm rõ ràng. Tiền tính bằng số nguyên phần trăm trên giao diện; tổng server mới là số có thẩm quyền.
+
+Đây là phạm vi đồ án: thanh toán demo, chưa có vận chuyển thực, upload ảnh, quên mật khẩu hay refresh token. Danh sách sản phẩm được tải theo các trang 100 rồi lọc/sắp xếp phía client, phù hợp catalog nhỏ; catalog lớn cần tìm kiếm/lọc/sắp xếp và phân trang trên server. Mỗi lần tải giỏ hiện đọc thêm chi tiết từng sản phẩm; giỏ lớn cần API batch. Trước khi triển khai công khai cần HTTPS và kiểm thử PostgreSQL theo tài liệu gốc.
+
+## Kiểm tra
+
+```powershell
+# Trong frontend
+npm test
+npm run build
+
+# Từ thư mục gốc; cần Python dependencies và Nginx thật như gateway/README.md
+.venv/Scripts/python.exe -m pytest frontend/tests/test_browser.py -q -s
+```
+
+Browser test dùng Playwright + **Microsoft Edge** (`channel: msedge`). Máy chưa có Edge có thể cài Edge hoặc đổi channel/browser trong `playwright.config.js`. Fixture dùng lại bộ sáu API của Order trong tiến trình riêng và SQLite tạm, migration thật, Nginx thật phục vụ bản `dist`. Tài khoản admin test chỉ được tạo trong database tạm. Biến thể direct của fixture được skip vì browser cần gateway phục vụ HTML. Test này không dùng/ghi vào dữ liệu Compose.
+
+Backend nằm trong `backend/`; cài Python dependencies từ gốc bằng `python -m pip install -r backend/requirements-dev.txt`. Browser fixture nạp bộ test HTTP từ `backend/services/order/tests/test_interservice.py` và helper từ `backend/testsupport/`.
+
+Xem [kết quả kiểm tra thực tế](TESTING.md) cho lần triển khai này.
+
+Bao phủ: danh mục/tìm kiếm/chi tiết và reload URL; mobile menu/không tràn ngang; tạo tài khoản → giỏ → checkout → thanh toán → đánh giá; kiểm tra tổng/trạng thái/tồn kho thật qua API; thanh toán lặp; `HTTP 200` nhưng payment thất bại; mất phản hồi checkout rồi retry cùng key; catalog offline có nhãn và khóa mua. Các test gateway xác nhận HTML/static MIME đúng và các route nội bộ vẫn bị chặn. Test backend đối chiếu SQL và migration, tách khỏi test browser.
+
+Xác minh thủ công:
+
+1. Mở cửa hàng ở desktop và điện thoại, tìm `cốc`, chọn danh mục và đổi thứ tự giá.
+2. Đăng ký tài khoản với mật khẩu tối thiểu 12 ký tự; thêm sản phẩm, đổi số lượng, kiểm tra tạm tính.
+3. Đặt đơn và thử thanh toán **thành công**; vào Đơn hàng, đối chiếu trạng thái/tổng; viết đánh giá trên sản phẩm vừa mua.
+4. Đặt đơn mới và chọn **thất bại**; kiểm tra đơn báo thất bại, tồn kho được trả lại, không có thông báo thành công.
+5. Đăng nhập admin; mở menu tài khoản → Quản lý sản phẩm; thử tạo/sửa sản phẩm có ảnh `/images/mug.jpg`, đặt tồn kho 0 và kiểm tra nút mua bị khóa.
+6. Kiểm tra database PostgreSQL theo [hướng dẫn mua hàng](../docs/checkout-verification.md); browser test SQLite không thay thế kiểm thử PostgreSQL.
+
+## Tham khảo thiết kế
+
+- [MUJI Việt Nam](https://www.muji.com.vn/vn): cách nhóm đồ dùng hằng ngày, ưu tiên sản phẩm và ảnh.
+- [UNIQLO Việt Nam](https://www.uniqlo.com/vn/vi/): điều hướng cửa hàng theo nhóm sản phẩm, thông tin mua hàng rõ ràng.
+- Giao diện, tên Mộc và nội dung trong repo được xây riêng; không sử dụng logo, source code hoặc ảnh của các thương hiệu tham khảo. Ảnh minh họa riêng từ Unsplash, nguồn trong [ASSETS.md](ASSETS.md).
+
+## Cấu trúc
+
+`src/pages/` chứa Home/Product/Orders/Admin; `src/components/` chứa header/footer, modal tài khoản, cart, payment và thành phần dùng chung; `src/Store.jsx` quản lý phiên và thao tác API; `src/lib/` chứa HTTP, tiền và lưu phiên; `src/data/catalog.json` dùng chung cho mẫu offline và script seed; `public/images/` chứa ảnh đã tải để chạy cùng origin; `tests/` chứa unit và browser tests.

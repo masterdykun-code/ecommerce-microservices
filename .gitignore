@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.tools/
+node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+.sites-runtime/
+.agents/
+.codex/
+.aws/

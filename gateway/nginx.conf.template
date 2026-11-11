@@ -1,0 +1,175 @@
+# Loaded in nginx's http context by the official image entrypoint.
+resolver ${DNS_RESOLVER} valid=10s ipv6=off;
+resolver_timeout 3s;
+
+upstream auth_backend {
+    zone auth_backend 64k;
+    server ${AUTH_UPSTREAM} resolve;
+    keepalive 8;
+}
+upstream product_backend {
+    zone product_backend 64k;
+    server ${PRODUCT_UPSTREAM} resolve;
+    keepalive 8;
+}
+upstream cart_backend {
+    zone cart_backend 64k;
+    server ${CART_UPSTREAM} resolve;
+    keepalive 8;
+}
+upstream order_backend {
+    zone order_backend 64k;
+    server ${ORDER_UPSTREAM} resolve;
+    keepalive 8;
+}
+upstream payment_backend {
+    zone payment_backend 64k;
+    server ${PAYMENT_UPSTREAM} resolve;
+    keepalive 8;
+}
+upstream review_backend {
+    zone review_backend 64k;
+    server ${REVIEW_UPSTREAM} resolve;
+    keepalive 8;
+}
+
+map $uri $documentation_backend {
+    default "";
+    /docs/auth auth_backend;
+    /docs/product product_backend;
+    /docs/cart cart_backend;
+    /docs/order order_backend;
+    /docs/payment payment_backend;
+    /docs/review review_backend;
+    /openapi/auth.json auth_backend;
+    /openapi/product.json product_backend;
+    /openapi/cart.json cart_backend;
+    /openapi/order.json order_backend;
+    /openapi/payment.json payment_backend;
+    /openapi/review.json review_backend;
+}
+map $uri $schema_url {
+    default "";
+    /docs/auth /openapi/auth.json;
+    /docs/product /openapi/product.json;
+    /docs/cart /openapi/cart.json;
+    /docs/order /openapi/order.json;
+    /docs/payment /openapi/payment.json;
+    /docs/review /openapi/review.json;
+}
+map $uri $health_backend {
+    default "";
+    /health/auth auth_backend;
+    /health/product product_backend;
+    /health/cart cart_backend;
+    /health/order order_backend;
+    /health/payment payment_backend;
+    /health/review review_backend;
+}
+map $uri $schema_health_url {
+    default "";
+    /openapi/auth.json /health/auth;
+    /openapi/product.json /health/product;
+    /openapi/cart.json /health/cart;
+    /openapi/order.json /health/order;
+    /openapi/payment.json /health/payment;
+    /openapi/review.json /health/review;
+}
+
+limit_req_zone $binary_remote_addr zone=auth_per_ip:10m rate=${AUTH_RATE_LIMIT};
+log_format gateway escape=json '{"time":"$time_iso8601","request_id":"$request_id",'
+    '"method":"$request_method","uri":"$uri","status":$status,'
+    '"duration":$request_time,"upstream":"$upstream_addr"}';
+
+server {
+    listen ${GATEWAY_LISTEN} default_server;
+    server_name _;
+    server_tokens off;
+    root "${FRONTEND_ROOT}";
+    include mime.types;
+    access_log /dev/stdout gateway;
+    error_log /dev/stderr warn;
+    default_type application/json;
+    client_max_body_size 1m;
+    client_body_timeout 10s;
+    client_header_timeout 10s;
+    keepalive_timeout 30s;
+    limit_req_status 429;
+    proxy_read_timeout ${UPSTREAM_READ_TIMEOUT};
+    include ${GATEWAY_CONFIG_DIR}/proxy-common.conf;
+    add_header X-Request-ID $request_id always;
+
+    error_page 502 504 = @upstream_unavailable;
+    error_page 413 = @payload_too_large;
+    error_page 429 = @rate_limited;
+
+    location = / {
+        add_header Cache-Control "no-cache";
+        try_files /index.html =404;
+    }
+    # Only storefront routes receive the SPA. Unknown API/internal paths remain 404.
+    location = /index.html { add_header Cache-Control "no-cache"; }
+    location = /don-hang { try_files /index.html =404; }
+    location = /quan-ly { try_files /index.html =404; }
+    location ^~ /san-pham/ { try_files /index.html =404; }
+    location ^~ /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+    location ^~ /images/ { try_files $uri =404; }
+    location = /favicon.svg { try_files $uri =404; }
+    location = /health {
+        return 200 '{"status":"ok","service":"gateway"}';
+    }
+    location ~ ^/health/(auth|product|cart|order|payment|review)$ {
+        proxy_pass http://$health_backend/health;
+    }
+    location ~ ^/docs/(auth|product|cart|order|payment|review)$ {
+        proxy_pass http://$documentation_backend/docs;
+        sub_filter '/openapi.json' $schema_url;
+    }
+    location ~ ^/openapi/(auth|product|cart|order|payment|review)\.json$ {
+        proxy_pass http://$documentation_backend/openapi.json;
+        sub_filter_types application/json;
+        sub_filter '"/health"' '"$schema_health_url"';
+    }
+
+    location = /auth/register {
+        limit_req zone=auth_per_ip burst=10 nodelay;
+        proxy_pass http://auth_backend/auth/register;
+    }
+    location = /auth/login {
+        limit_req zone=auth_per_ip burst=10 nodelay;
+        proxy_pass http://auth_backend/auth/login;
+    }
+    location = /auth/me {
+        proxy_pass http://auth_backend/auth/me;
+    }
+    location = /products { proxy_pass http://product_backend/products; }
+    location /products/ { proxy_pass http://product_backend/products/; }
+    location = /cart { proxy_pass http://cart_backend/cart; }
+    location /cart/ { proxy_pass http://cart_backend/cart/; }
+    location = /orders { proxy_pass http://order_backend/orders; }
+    location /orders/ { proxy_pass http://order_backend/orders/; }
+    location = /payments { proxy_pass http://payment_backend/payments; }
+    location /payments/ { proxy_pass http://payment_backend/payments/; }
+    location = /reviews { proxy_pass http://review_backend/reviews; }
+    location /reviews/ { proxy_pass http://review_backend/reviews/; }
+
+    # No catch-all proxy. Normalized paths outside the public routes stay here.
+    location = /internal { return 404 '{"detail":"Not found"}'; }
+    location ^~ /internal/ { return 404 '{"detail":"Not found"}'; }
+    location / { return 404 '{"detail":"Not found"}'; }
+
+    location @upstream_unavailable {
+        return 503 '{"detail":"Upstream unavailable; retry checkout with the same idempotency key or payment with the same outcome"}';
+    }
+    location @payload_too_large {
+        return 413 '{"detail":"Request body exceeds 1 MiB"}';
+    }
+    location @rate_limited {
+        add_header X-Request-ID $request_id always;
+        add_header Retry-After 60 always;
+        return 429 '{"detail":"Too many authentication requests; retry later"}';
+    }
+}

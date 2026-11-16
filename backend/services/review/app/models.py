@@ -21,6 +21,9 @@ class Review(Base):
     product_id: Mapped[int] = mapped_column(Integer, nullable=False)
     rating: Mapped[int] = mapped_column(Integer, nullable=False)
     comment: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    reply_comment: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    reply_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Historical purchase proof; no foreign keys across service databases.
     verified_order_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

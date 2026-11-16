@@ -40,6 +40,7 @@ export async function request(path, { token, method = 'GET', body, headers = {},
 }
 
 export function errorText(error) {
+  if (error.status === 409 && /[À-ỹĐđ]/.test(error.message)) return error.message;
   if (/Invalid email or password/i.test(error.message)) return 'Email hoặc mật khẩu chưa đúng.';
   if (error.status === 401) return 'Phiên đăng nhập đã hết. Bạn đăng nhập lại nhé.';
   if (error.status === 429) return 'Bạn thử hơi nhanh rồi. Vui lòng chờ một phút rồi thử lại.';

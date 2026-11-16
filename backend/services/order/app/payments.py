@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -6,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.checkout import _dependency_failure, _locked_order, _stock_items
 from app.clients import CommerceClient, DependencyError
 from app.schemas import OrderRead
+from app.coupons import settle_coupon
 
 
 def pay_order(
@@ -50,9 +52,13 @@ def pay_order(
         if order.status == "PAYMENT_CONFIRMING":
             client.commit_stock(order.id, _stock_items(order))
             order.status = "PAID"
+            order.paid_at = datetime.now(timezone.utc)
+            order.paid_at_estimated = False
+            settle_coupon(session, order, "CONSUMED")
         elif order.status == "PAYMENT_RELEASING":
             client.release(order.id, _stock_items(order))
             order.status = "PAYMENT_FAILED"
+            settle_coupon(session, order, "RELEASED")
         else:
             raise HTTPException(status_code=409, detail="Payment state changed; retry the same operation")
     except DependencyError as error:

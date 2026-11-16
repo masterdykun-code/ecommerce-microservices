@@ -3,8 +3,8 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
-    CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String,
-    UniqueConstraint, Uuid, func,
+    Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String,
+    UniqueConstraint, Uuid, func, false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,6 +25,8 @@ class Order(Base):
         CheckConstraint("payment_outcome IS NULL OR payment_outcome IN ('success', 'failure')", name="ck_orders_payment_outcome"),
         CheckConstraint("total_amount > 0", name="ck_orders_total_positive"),
         Index("ix_orders_customer_created", "customer_id", "created_at"),
+        Index("ix_orders_paid_at", "paid_at"),
+        CheckConstraint("subtotal_amount > 0 AND discount_amount >= 0 AND total_amount = subtotal_amount - discount_amount", name="ck_orders_amount_breakdown"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -32,6 +34,12 @@ class Order(Base):
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
     status: Mapped[str] = mapped_column(String(30), nullable=False)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(26, 2), nullable=False)
+    subtotal_amount: Mapped[Decimal] = mapped_column(Numeric(26, 2), nullable=False, default=lambda context: Decimal(context.get_current_parameters()["total_amount"]) + Decimal(context.get_current_parameters().get("discount_amount") or 0))
+    discount_amount: Mapped[Decimal] = mapped_column(Numeric(26, 2), nullable=False, default=Decimal("0"), server_default="0")
+    coupon_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("coupons.id"), nullable=True)
+    coupon_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_at_estimated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="VND", server_default="VND")
     payment_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     payment_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
@@ -64,3 +72,41 @@ class OrderItem(Base):
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     order: Mapped[Order] = relationship(back_populates="items")
+
+
+class Coupon(Base):
+    __tablename__ = "coupons"
+    __table_args__ = (
+        CheckConstraint("kind IN ('PERCENT', 'FIXED')", name="ck_coupons_kind"),
+        CheckConstraint("value > 0 AND (kind <> 'PERCENT' OR value < 100)", name="ck_coupons_value"),
+        CheckConstraint("min_subtotal >= 0 AND (max_discount IS NULL OR max_discount > 0)", name="ck_coupons_amounts"),
+        CheckConstraint("usage_limit IS NULL OR usage_limit > 0", name="ck_coupons_usage_limit"),
+        CheckConstraint("per_customer_limit > 0 AND ends_at > starts_at", name="ck_coupons_validity"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    code: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    value: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    min_subtotal: Mapped[Decimal] = mapped_column(Numeric(26, 2), nullable=False, default=Decimal("0"))
+    max_discount: Mapped[Decimal | None] = mapped_column(Numeric(26, 2), nullable=True)
+    usage_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    per_customer_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class CouponUsage(Base):
+    __tablename__ = "coupon_usages"
+    __table_args__ = (
+        CheckConstraint("status IN ('RESERVED', 'CONSUMED', 'RELEASED')", name="ck_coupon_usages_status"),
+        Index("ix_coupon_usages_customer", "coupon_id", "customer_id", "status"),
+    )
+    order_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("orders.id"), primary_key=True)
+    coupon_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("coupons.id"), nullable=False)
+    customer_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="RESERVED")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

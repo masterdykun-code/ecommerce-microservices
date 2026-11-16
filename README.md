@@ -63,3 +63,7 @@ foreach ($suite in @('backend/shared/security/tests', 'backend/services/auth/tes
 Mỗi service chạy pytest trong tiến trình riêng vì cùng dùng package tên `app`. Test tích hợp chạy sáu API, Nginx thật, migration và đối chiếu SQL trên SQLite. Để chạy đủ test gateway, cài Nginx vào PATH hoặc đặt `NGINX_BINARY` theo [hướng dẫn](gateway/README.md); nếu thiếu binary các test cần Nginx sẽ skip. Khóa hàng/cạnh tranh PostgreSQL cần kiểm tra bổ sung bằng Compose.
 
 Docker build API dùng context gốc để cài `backend/shared/security`; gateway cũng dùng context gốc với `gateway/Dockerfile` để build frontend. `.dockerignore` loại secrets local, công cụ test, virtualenv và cache. Compose giữ database trong volume riêng. Payment là mô phỏng; chưa có tự hết hạn giữ kho, worker đối soát, thu hồi JWT hoặc triển khai công khai qua HTTPS.
+
+## Quản trị vận hành
+
+Admin mở **http://localhost:8080/quan-ly** để xem doanh thu theo ngày/tuần/tháng/năm, xuất CSV, quản lý sản phẩm, tạo và theo dõi mã giảm giá, quản lý/phản hồi đánh giá. Khách áp mã trong giỏ và viết bình luận sau khi đã thanh toán sản phẩm. Xem [quy tắc nghiệp vụ, API và cách kiểm tra](docs/admin-operations.md).

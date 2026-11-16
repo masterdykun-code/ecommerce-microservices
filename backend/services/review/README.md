@@ -72,3 +72,7 @@ Từ gốc:
 Mỗi suite chạy trong tiến trình riêng do các service cùng dùng package `app`. Review unit test dùng SQLite và HTTP transport giả lập để xác nhận dữ liệu, ownership, unique/rating constraints, summary, proof sai dù HTTP 200 và service timeout. Test Order chạy sáu API, migration và luồng mua → thanh toán → review, cả trực tiếp và qua Nginx thật; đọc SQL để kiểm tra proof, rating và các trạng thái.
 
 Xem [bước kiểm tra Review với Compose/PostgreSQL](../../../docs/checkout-verification.md#8-đánh-giá-sản-phẩm-sau-thanh-toán). PostgreSQL/Docker runtime và cạnh tranh đồng thời cần xác minh khi Docker Engine chạy; test SQLite không thay thế kiểm tra khóa hàng PostgreSQL.
+
+## Bình luận và phản hồi cửa hàng
+
+Trang sản phẩm có nội dung bình luận, bộ lọc sao và phản hồi riêng của Mộc. `GET /reviews/mine?product_id=...` trả đánh giá của người gọi hoặc null. Admin dùng `GET /reviews/admin/list` để lọc/phân trang, `PUT /reviews/{id}/reply` với body comment để trả lời và `DELETE /reviews/{id}/reply` để gỡ phản hồi. Quyền và bằng chứng mua hàng cũ được giữ nguyên; sửa bình luận/số sao của khách sẽ gỡ phản hồi cũ để cửa hàng cập nhật. Migration `0002_shop_replies` giữ toàn bộ đánh giá cũ. Chi tiết ở [hướng dẫn vận hành](../../../docs/admin-operations.md).

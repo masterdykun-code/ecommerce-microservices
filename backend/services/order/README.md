@@ -94,3 +94,7 @@ Các test SQLite không xác minh được khóa hàng và các tình huống c�
 - Giá được chụp lúc bắt đầu checkout; đọc giá và giữ kho là hai HTTP request riêng. Retry dùng giá đã chụp. Nếu cần giá đồng bộ tuyệt đối với thời điểm giữ kho, Catalog phải hỗ trợ báo giá/phiên bản giá trong cùng transaction giữ kho.
 - Chưa có tự hết hạn giữ kho hay worker phục hồi nền. Cần retry checkout/hủy/pay theo đúng trạng thái khi service phục hồi; đơn chưa có kết quả cuối vẫn có thể giữ hàng lâu. Đối soát và tự hết hạn là phần cần bổ sung.
 - Demo quy ước currency chung `VND`; chưa có chuyển đổi tiền tệ hoặc nhiều lần thanh toán cho một đơn.
+
+## Promotions and paid-order reporting
+
+Checkout accepts an optional `coupon_code` in addition to the existing Idempotency-Key. Orders retain `subtotal_amount`, `discount_amount`, `coupon_code`, `total_amount` after discount and `paid_at`; Payment receives only the server-calculated total. `app/coupons.py` reserves one use in the Order transaction and settles it with the confirmed order outcome. `app/reporting.py` groups paid orders by day/week/month/year in Vietnam time. Admin routes are under `/orders/admin/...`; see [operations documentation](../../../docs/admin-operations.md) for API, constraints and test commands. Migration `0003_promotions_reporting` preserves previous order amounts and marks inferred historical paid timestamps.

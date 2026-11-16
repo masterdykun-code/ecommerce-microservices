@@ -150,9 +150,148 @@ test('admin creates, updates and deletes a product through the interface', async
   expect(product.stock).toBe(0); expect(product.price).toBe('125000.00');
   await page.goto(`/san-pham/${product.id}`);
   await expect(page.getByRole('button', { name: 'Thêm vào giỏ', exact: true })).toBeDisabled();
-  await page.goto('/quan-ly');
+  await page.goto('/quan-ly?tab=products');
   await page.getByRole('button', { name: 'Xóa Chậu gốm kiểm thử', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Xóa sản phẩm', exact: true }).click();
   await expect(page.getByRole('row').filter({ hasText: 'Chậu gốm kiểm thử' })).toHaveCount(0);
   expect((await page.request.get(`/products/${product.id}`)).status()).toBe(404);
+});
+
+
+async function adminSession(page, tab = 'overview') {
+  await page.goto('/quan-ly?tab=' + tab);
+  await page.locator('header').getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Email', { exact: true }).fill('admin@example.com');
+  await dialog.getByLabel('Mật khẩu', { exact: true }).fill('Integration-admin-password-123');
+  await dialog.getByRole('button', { name: 'Đăng nhập', exact: true }).last().click();
+  await expect(dialog).not.toBeVisible();
+  const login = await page.request.post('/auth/login', { data: { email: 'admin@example.com', password: 'Integration-admin-password-123' } });
+  return { Authorization: 'Bearer ' + (await login.json()).access_token };
+}
+async function applyCode(page, code) {
+  await page.getByRole('button', { name: 'Thêm Cốc gốm Lặng vào giỏ', exact: true }).click();
+  await expect(page.locator('.bag-count')).toHaveText('1');
+  await page.getByRole('button', { name: 'Giỏ hàng, 1 sản phẩm', exact: true }).click();
+  await page.getByLabel('Mã giảm giá', { exact: true }).fill(code);
+  await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+}
+test('admin coupon, discounted payment, revenue periods and store review response', async ({ page, browser }) => {
+  const admin = await browser.newPage();
+  try {
+    const adminHeaders = await adminSession(admin, 'coupons');
+    const code = 'WEB10-' + crypto.randomUUID().slice(0, 6).toUpperCase();
+    const before = await (await admin.request.get('/orders/admin/revenue', { headers: adminHeaders })).json();
+    await admin.getByRole('button', { name: 'Tạo mã giảm giá', exact: true }).click();
+    const editor = admin.getByRole('dialog');
+    await editor.getByLabel('Mã giảm giá', { exact: true }).fill(code);
+    await editor.getByLabel('Giá trị giảm (%)', { exact: true }).fill('10');
+    await editor.getByLabel('Đơn tối thiểu (VND)', { exact: true }).fill('100000');
+    await editor.getByLabel('Giảm tối đa (VND)', { exact: true }).fill('20000');
+    await editor.getByLabel('Tổng lượt sử dụng', { exact: true }).fill('2');
+    await editor.getByRole('button', { name: 'Lưu mã giảm giá', exact: true }).click();
+    await expect(admin.getByRole('row').filter({ hasText: code })).toBeVisible();
+    await page.goto('/'); const customer = await register(page);
+    await applyCode(page, code);
+    await expect(page.locator('.coupon-applied')).toContainText(code);
+    await expect(page.locator('.cart-payable strong')).toContainText('166.500');
+    await page.getByRole('button', { name: 'Tiếp tục đặt hàng', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('Thanh toán thử nghiệm');
+    await expect(page.getByRole('dialog')).toContainText('−18.500');
+    let coupons = await (await admin.request.get('/orders/admin/coupons', { headers: adminHeaders })).json();
+    expect(coupons.items.find(item => item.coupon_code === code).reserved_uses).toBe(1);
+    await page.getByRole('button', { name: 'Xác nhận thanh toán', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('Món đồ đã có chủ mới.');
+    const order = (await (await page.request.get('/orders', { headers: customer })).json())[0];
+    expect(order.status).toBe('PAID'); expect(order.payment_status).toBe('SUCCEEDED');
+    expect(order.subtotal_amount).toBe('185000.00'); expect(order.discount_amount).toBe('18500.00'); expect(order.total_amount).toBe('166500.00');
+    const transaction = await (await page.request.get('/payments/' + order.payment_id, { headers: customer })).json();
+    expect(transaction.amount).toBe('166500.00');
+    await page.request.post('/orders/' + order.id + '/pay', { headers: customer, data: { outcome: 'success' } });
+    const after = await (await admin.request.get('/orders/admin/revenue', { headers: adminHeaders })).json();
+    expect(Number(after.summary.revenue_amount) - Number(before.summary.revenue_amount)).toBe(166500);
+    expect(after.summary.paid_orders - before.summary.paid_orders).toBe(1);
+    coupons = await (await admin.request.get('/orders/admin/coupons', { headers: adminHeaders })).json();
+    const coupon = coupons.items.find(item => item.coupon_code === code);
+    expect(coupon.consumed_uses).toBe(1); expect(coupon.reserved_uses).toBe(0);
+    await page.getByRole('link', { name: 'Xem đơn hàng', exact: true }).click();
+    await page.getByRole('link', { name: 'Viết đánh giá', exact: true }).click();
+    const comment = 'Gốm đẹp, cần đóng gói kỹ hơn. ' + code;
+    await page.getByRole('button', { name: '3 sao', exact: true }).click();
+    await page.getByLabel('Lời chia sẻ', { exact: false }).fill(comment);
+    await page.getByRole('button', { name: 'Gửi đánh giá', exact: true }).click();
+    await expect(page.locator('.review-item').filter({ hasText: comment })).toBeVisible();
+    await admin.getByRole('navigation', { name: 'Quản trị cửa hàng' }).getByRole('button', { name: 'Đánh giá', exact: true }).click();
+    await admin.getByLabel('Lọc đánh giá theo sao').selectOption('3');
+    const reviewCard = admin.locator('.admin-review-card').filter({ hasText: comment });
+    await reviewCard.getByRole('button', { name: 'Phản hồi khách' }).click();
+    await admin.getByLabel('Nội dung phản hồi', { exact: true }).fill('Mộc cảm ơn và sẽ kiểm tra đóng gói.');
+    await admin.getByRole('button', { name: 'Lưu phản hồi', exact: true }).click();
+    await expect(reviewCard.locator('.shop-reply')).toContainText('kiểm tra đóng gói');
+    await page.reload();
+    const publicCard = page.locator('.review-item').filter({ hasText: comment });
+    await expect(publicCard.locator('.shop-reply')).toContainText('kiểm tra đóng gói');
+    const reviews = await (await page.request.get('/reviews?product_id=' + order.items[0].product_id)).json();
+    const review = reviews.find(item => item.comment === comment);
+    expect(review.rating).toBe(3); expect(review.verified_purchase).toBe(true);
+    await admin.getByRole('navigation', { name: 'Quản trị cửa hàng' }).getByRole('button', { name: 'Tổng quan', exact: true }).click();
+    for (const [period, label] of [['day', 'Ngày'], ['week', 'Tuần'], ['month', 'Tháng'], ['year', 'Năm']]) {
+      if (period !== 'day') {
+        const responsePromise = admin.waitForResponse(response => response.url().includes('/orders/admin/revenue?') && response.url().includes('period=' + period));
+        await admin.getByRole('group', { name: 'Chu kỳ báo cáo' }).getByRole('button', { name: label, exact: true }).click();
+        expect((await (await responsePromise).json()).period).toBe(period);
+      }
+      await expect(admin.locator('.metric-card').first().locator('strong')).not.toHaveText('—');
+    }
+    const downloadPromise = admin.waitForEvent('download');
+    await admin.getByRole('button', { name: 'Xuất CSV', exact: true }).click();
+    expect((await downloadPromise).suggestedFilename()).toMatch(/^doanh-thu-/);
+    await admin.evaluate(() => document.fonts.ready);
+    await admin.screenshot({ path: test.info().outputPath('admin-desktop.png'), fullPage: true });
+    await admin.setViewportSize({ width: 390, height: 844 });
+    await admin.screenshot({ path: test.info().outputPath('admin-mobile.png'), fullPage: true });
+    expect(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('button', { name: 'Giỏ hàng, 1 sản phẩm', exact: true }).click();
+    await page.getByLabel('Mã giảm giá', { exact: true }).fill(code);
+    await page.getByRole('button', { name: 'Áp dụng', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('đủ lượt');
+  } finally { await admin.close(); }
+});
+test('failed discounted payment returns coupon capacity and is excluded from revenue', async ({ page }) => {
+  const login = await page.request.post('/auth/login', { data: { email: 'admin@example.com', password: 'Integration-admin-password-123' } });
+  const adminHeaders = { Authorization: 'Bearer ' + (await login.json()).access_token };
+  const code = 'FAIL-' + crypto.randomUUID().slice(0, 6).toUpperCase();
+  const before = await (await page.request.get('/orders/admin/revenue', { headers: adminHeaders })).json();
+  const response = await page.request.post('/orders/admin/coupons', { headers: adminHeaders, data: {
+    coupon_code: code, kind: 'FIXED', value: '10000', min_subtotal: '100000', usage_limit: 1, per_customer_limit: 1,
+    starts_at: new Date(Date.now() - 86400000).toISOString(), ends_at: new Date(Date.now() + 86400000).toISOString(),
+  } });
+  expect(response.status()).toBe(201);
+  await page.goto('/'); const customer = await register(page);
+  await applyCode(page, code);
+  await expect(page.locator('.coupon-applied')).toContainText(code);
+  await page.getByRole('button', { name: 'Tiếp tục đặt hàng', exact: true }).click();
+  await page.getByRole('radio', { name: 'Thất bại', exact: true }).check();
+  await page.getByRole('button', { name: 'Xác nhận thanh toán', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Chưa hoàn tất thanh toán.');
+  const report = await (await page.request.get('/orders/admin/revenue', { headers: adminHeaders })).json();
+  expect(report.summary.revenue_amount).toBe(before.summary.revenue_amount);
+  const coupons = await (await page.request.get('/orders/admin/coupons', { headers: adminHeaders })).json();
+  const coupon = coupons.items.find(item => item.coupon_code === code);
+  expect(coupon.remaining_uses).toBe(1); expect(coupon.reserved_uses).toBe(0); expect(coupon.consumed_uses).toBe(0);
+  const order = (await (await page.request.get('/orders', { headers: customer })).json())[0];
+  expect(order.status).toBe('PAYMENT_FAILED'); expect(order.total_amount).toBe('175000.00');
+});
+test('expired coupon shows its reason and creates no order', async ({ page }) => {
+  const login = await page.request.post('/auth/login', { data: { email: 'admin@example.com', password: 'Integration-admin-password-123' } });
+  const adminHeaders = { Authorization: 'Bearer ' + (await login.json()).access_token };
+  const code = 'OLD-' + crypto.randomUUID().slice(0, 6).toUpperCase();
+  expect((await page.request.post('/orders/admin/coupons', { headers: adminHeaders, data: {
+    coupon_code: code, kind: 'PERCENT', value: '10', starts_at: '2020-01-01T00:00:00Z', ends_at: '2020-02-01T00:00:00Z',
+  } })).status()).toBe(201);
+  await page.goto('/'); const customer = await register(page);
+  await applyCode(page, code);
+  await expect(page.getByRole('alert')).toContainText('hết hạn');
+  await expect(page.getByRole('button', { name: 'Tiếp tục đặt hàng', exact: true })).toBeDisabled();
+  expect(await (await page.request.get('/orders', { headers: customer })).json()).toHaveLength(0);
 });

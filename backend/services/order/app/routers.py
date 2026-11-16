@@ -28,7 +28,7 @@ def create_order(
 ) -> OrderRead:
     if not idempotency_key.strip() or idempotency_key != idempotency_key.strip():
         raise HTTPException(status_code=422, detail="Idempotency-Key must not be blank or padded")
-    order, created = checkout(session, client, customer_id, idempotency_key)
+    order, created = checkout(session, client, customer_id, idempotency_key, payload.coupon_code)
     response.status_code = 201 if created else 200
     return order
 
@@ -82,7 +82,7 @@ def retry_checkout(
     order = session.scalar(select(Order).where(Order.id == order_id, Order.customer_id == customer_id))
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    result, _ = checkout(session, client, customer_id, order.idempotency_key)
+    result, _ = checkout(session, client, customer_id, order.idempotency_key, order.coupon_code)
     return result
 
 

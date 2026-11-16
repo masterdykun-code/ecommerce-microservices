@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -45,8 +45,15 @@ class ReviewRead(BaseModel):
     rating: int
     comment: str | None
     verified_purchase: bool
+    reply_comment: str | None = None
+    replied_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("created_at", "updated_at", "replied_at")
+    @classmethod
+    def utc_dates(cls, value):
+        return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
 
 
 class ReviewSummary(BaseModel):
@@ -70,3 +77,20 @@ class PurchaseProof(BaseModel):
         if self.eligible != (self.order_id is not None):
             raise ValueError("Purchase eligibility and order reference disagree")
         return self
+
+
+class ReviewReply(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    comment: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("comment", mode="before")
+    @classmethod
+    def nonblank(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class ReviewAdminPage(BaseModel):
+    items: list[ReviewRead]
+    total: int
+    offset: int
+    limit: int

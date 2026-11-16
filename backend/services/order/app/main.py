@@ -1,6 +1,8 @@
 from fastapi import FastAPI
 
 from app.routers import router
+from app.coupons import router as coupon_router
+from app.reporting import router as reporting_router
 
 
 app = FastAPI(
@@ -9,3 +11,5 @@ app = FastAPI(
     version="1.0.0",
 )
 app.include_router(router)
+app.include_router(coupon_router)
+app.include_router(reporting_router)

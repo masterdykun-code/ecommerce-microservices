@@ -34,7 +34,7 @@ Mật khẩu admin được nhập tương tác, không có tài khoản/mật k
 | Giỏ hàng bên phải | Đọc/thêm/sửa/xóa; kiểm tra lại tồn kho từ server |
 | Đặt hàng/thanh toán | Checkout idempotency, chọn kết quả demo thành công/thất bại, phục hồi request chưa rõ kết quả |
 | `/don-hang` | Đơn của chính mình, tiếp tục thanh toán, hủy đơn phù hợp trạng thái, xác nhận lại checkout đang chờ |
-| `/quan-ly` | Tài khoản admin tạo/sửa/xóa sản phẩm, giá, tồn kho, danh mục, URL ảnh |
+| `/quan-ly` | Tổng quan doanh thu, sản phẩm, mã giảm giá, quản lý và phản hồi đánh giá |
 
 API thay đổi kèm giao diện: Product thêm `category`, `image_url`, query `category`; Order thêm `POST /orders/{id}/retry-checkout` body `{}` để chủ đơn tiếp tục **cùng** thao tác đã lưu. API kiểm tra quyền và trạng thái trên server. Không tạo đơn mới khi khôi phục đơn đang chờ.
 
@@ -79,3 +79,7 @@ Xác minh thủ công:
 ## Cấu trúc
 
 `src/pages/` chứa Home/Product/Orders/Admin; `src/components/` chứa header/footer, modal tài khoản, cart, payment và thành phần dùng chung; `src/Store.jsx` quản lý phiên và thao tác API; `src/lib/` chứa HTTP, tiền và lưu phiên; `src/data/catalog.json` dùng chung cho mẫu offline và script seed; `public/images/` chứa ảnh đã tải để chạy cùng origin; `tests/` chứa unit và browser tests.
+
+## Quản trị doanh thu, ưu đãi và bình luận
+
+Khu quản trị mới có bốn mục; xem [hướng dẫn vận hành](../docs/admin-operations.md) để biết cách tính doanh thu, giữ/trả lượt mã, quyền phản hồi và cách kiểm tra. Giao diện hiển thị dữ liệu từ Order/Review API, có trạng thái lỗi/rỗng và hỗ trợ điện thoại. Mã giảm giá được kiểm tra trong giỏ và xác nhận lại khi checkout; đơn và thanh toán hiển thị tiền hàng, giảm giá và tổng sau giảm. Trang sản phẩm có lọc sao, bình luận và phản hồi riêng của Mộc.

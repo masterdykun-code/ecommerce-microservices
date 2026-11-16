@@ -1,9 +1,9 @@
-from datetime import datetime
+from datetime import datetime, date, timezone
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 OrderStatus = Literal[
@@ -12,9 +12,18 @@ OrderStatus = Literal[
 ]
 
 
-class CheckoutRequest(BaseModel):
-    """The server obtains items, prices, and customer identity from trusted sources."""
+class CouponCodeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    coupon_code: str | None = Field(default=None, min_length=3, max_length=32, pattern=r"^[A-Z0-9][A-Z0-9_-]*$")
+
+    @field_validator("coupon_code", mode="before")
+    @classmethod
+    def normalize_code(cls, value):
+        return value.strip().upper() if isinstance(value, str) else value
+
+
+class CheckoutRequest(CouponCodeRequest):
+    """Prices and identity come from server sources; one optional order coupon."""
 
 
 class OrderItemRead(BaseModel):
@@ -33,6 +42,10 @@ class OrderRead(BaseModel):
     customer_id: UUID
     status: OrderStatus
     total_amount: Decimal
+    subtotal_amount: Decimal
+    discount_amount: Decimal
+    coupon_code: str | None
+    paid_at: datetime | None
     currency: Literal["VND"]
     payment_id: UUID | None
     payment_status: Literal["SUCCEEDED", "FAILED"] | None
@@ -40,6 +53,11 @@ class OrderRead(BaseModel):
     items: list[OrderItemRead]
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("paid_at", "created_at", "updated_at")
+    @classmethod
+    def utc_dates(cls, value):
+        return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
 
 
 class CartLine(BaseModel):
@@ -91,3 +109,85 @@ class PurchaseEligibilityRead(BaseModel):
     product_id: int
     eligible: bool
     order_id: UUID | None
+
+
+class CouponCreate(CouponCodeRequest):
+    coupon_code: str = Field(min_length=3, max_length=32, pattern=r"^[A-Z0-9][A-Z0-9_-]*$")
+    kind: Literal["PERCENT", "FIXED"]
+    value: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    min_subtotal: Decimal = Field(default=Decimal("0"), ge=0, max_digits=26, decimal_places=2)
+    max_discount: Decimal | None = Field(default=None, gt=0, max_digits=26, decimal_places=2)
+    usage_limit: int | None = Field(default=None, gt=0, le=2147483647, strict=True)
+    per_customer_limit: int = Field(default=1, gt=0, le=2147483647, strict=True)
+    starts_at: datetime
+    ends_at: datetime
+    is_active: bool = Field(default=True, strict=True)
+
+    @field_validator("starts_at", "ends_at")
+    @classmethod
+    def aware_datetime(cls, value):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Coupon times require a timezone")
+        return value.astimezone(timezone.utc)
+
+    @model_validator(mode="after")
+    def valid_terms(self):
+        if self.ends_at <= self.starts_at:
+            raise ValueError("End must be after start")
+        if self.kind == "PERCENT" and self.value >= 100:
+            raise ValueError("Percentage must be below 100; zero-value orders are not supported")
+        if self.kind == "FIXED" and self.max_discount is not None:
+            raise ValueError("Maximum discount applies only to percentages")
+        return self
+
+
+class CouponStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    is_active: bool = Field(strict=True)
+
+
+class CouponRead(CouponCreate):
+    id: UUID
+    created_at: datetime
+    updated_at: datetime
+    consumed_uses: int
+    reserved_uses: int
+    remaining_uses: int | None
+    state: Literal["ACTIVE", "SCHEDULED", "EXPIRED", "DISABLED", "EXHAUSTED"]
+
+
+class CouponPreview(BaseModel):
+    coupon_code: str
+    subtotal_amount: Decimal
+    discount_amount: Decimal
+    total_amount: Decimal
+    currency: Literal["VND"] = "VND"
+
+
+class CouponPage(BaseModel):
+    items: list[CouponRead]
+    total: int
+    offset: int
+    limit: int
+
+
+class RevenuePoint(BaseModel):
+    period_start: date
+    subtotal_amount: Decimal
+    discount_amount: Decimal
+    revenue_amount: Decimal
+    paid_orders: int
+    estimated_paid_orders: int
+
+
+class RevenueReport(BaseModel):
+    period: Literal["day", "week", "month", "year"]
+    start_date: date
+    end_date: date
+    timezone: str = "Asia/Ho_Chi_Minh"
+    currency: Literal["VND"] = "VND"
+    summary: RevenuePoint
+    average_order_value: Decimal
+    points: list[RevenuePoint]
+    order_counts: dict[str, int]
+    recent_orders: list[OrderRead]

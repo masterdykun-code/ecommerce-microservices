@@ -1,7 +1,8 @@
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID
 
-from commerce_security import Principal, get_principal
+from commerce_security import Principal, get_principal, require_admin
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.clients import PurchaseClient, get_purchase_client
 from app.database import get_session
 from app.models import Review
-from app.schemas import ReviewCreate, ReviewRead, ReviewSummary, ReviewUpdate
+from app.schemas import ReviewCreate, ReviewRead, ReviewSummary, ReviewUpdate, ReviewReply, ReviewAdminPage
 
 
 router = APIRouter()
@@ -19,12 +20,13 @@ router = APIRouter()
 @router.get("/reviews", response_model=list[ReviewRead])
 def list_reviews(
     product_id: int = Query(gt=0, le=2147483647),
+    rating: int | None = Query(default=None, ge=1, le=5),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
     session: Session = Depends(get_session),
 ) -> list[Review]:
     return list(session.scalars(
-        select(Review).where(Review.product_id == product_id)
+        select(Review).where(Review.product_id == product_id, *([Review.rating == rating] if rating else []))
         .order_by(Review.created_at.desc(), Review.id).offset(offset).limit(limit)
     ))
 
@@ -47,6 +49,53 @@ def _review(session: Session, review_id: UUID, *, lock: bool = False) -> Review:
     review = session.scalar(statement)
     if review is None:
         raise HTTPException(status_code=404, detail="Review not found")
+    return review
+
+
+@router.get("/reviews/mine", response_model=ReviewRead | None)
+def own_review(product_id: int = Query(gt=0), principal: Principal = Depends(get_principal), session: Session = Depends(get_session)):
+    return session.scalar(select(Review).where(Review.product_id == product_id, Review.customer_id == principal.user_id))
+
+
+@router.get("/reviews/admin/list", response_model=ReviewAdminPage, dependencies=[Depends(require_admin)])
+def admin_reviews(
+    product_id: int | None = Query(None, gt=0), rating: int | None = Query(None, ge=1, le=5),
+    search: str | None = Query(None, max_length=100), has_reply: bool | None = None,
+    offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100), session: Session = Depends(get_session),
+):
+    filters = []
+    if product_id is not None:
+        filters.append(Review.product_id == product_id)
+    if rating is not None:
+        filters.append(Review.rating == rating)
+    if search and search.strip():
+        filters.append(Review.comment.ilike("%" + search.strip() + "%"))
+    if has_reply is not None:
+        filters.append(Review.reply_comment.is_not(None) if has_reply else Review.reply_comment.is_(None))
+    total = session.scalar(select(func.count()).select_from(Review).where(*filters))
+    items = list(session.scalars(select(Review).where(*filters).order_by(Review.created_at.desc(), Review.id).offset(offset).limit(limit)))
+    return {"items": items, "total": total, "offset": offset, "limit": limit}
+
+
+@router.put("/reviews/{review_id}/reply", response_model=ReviewRead)
+def reply_review(
+    review_id: UUID, payload: ReviewReply, principal: Principal = Depends(require_admin),
+    session: Session = Depends(get_session),
+):
+    review = _review(session, review_id, lock=True)
+    review.reply_comment, review.reply_by = payload.comment, principal.user_id
+    review.replied_at = datetime.now(timezone.utc)
+    session.commit()
+    session.refresh(review)
+    return review
+
+
+@router.delete("/reviews/{review_id}/reply", response_model=ReviewRead, dependencies=[Depends(require_admin)])
+def delete_reply(review_id: UUID, session: Session = Depends(get_session)):
+    review = _review(session, review_id, lock=True)
+    review.reply_comment, review.reply_by, review.replied_at = None, None, None
+    session.commit()
+    session.refresh(review)
     return review
 
 
@@ -90,7 +139,11 @@ def update_review(
     review = _review(session, review_id, lock=True)
     if review.customer_id != principal.user_id:
         raise HTTPException(status_code=404, detail="Review not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if any(getattr(review, field) != value for field, value in changes.items()):
+        # A reply to an old version must not be presented as answering the edited review.
+        review.reply_comment, review.reply_by, review.replied_at = None, None, None
+    for field, value in changes.items():
         setattr(review, field, value)
     session.commit()
     session.refresh(review)

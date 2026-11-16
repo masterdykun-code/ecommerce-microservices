@@ -74,3 +74,7 @@ Tài liệu service: [Auth](services/auth/README.md), [Product](services/product
 | Compose thường/debug và đường dẫn Dockerfile/COPY | Passed |
 
 Các test tích hợp dùng SQLite tạm và Nginx native Windows, không sử dụng dữ liệu PostgreSQL hiện hữu. Docker Engine chưa hoạt động (`docker_engine` named pipe không tồn tại), nên chưa build/chạy image Linux hoặc kiểm tra PostgreSQL qua Compose. Có cảnh báo deprecation sẵn có từ Starlette/Alembic và cảnh báo Docker CLI không đọc được config người dùng; các kiểm tra kể trên đều hoàn thành thành công.
+
+## Quản trị vận hành
+
+Order sở hữu mã giảm giá, lượt giữ/dùng/trả và snapshot tiền hàng/giảm giá/tổng thanh toán; khóa PostgreSQL đảm bảo hạn mức khi có yêu cầu đồng thời. Báo cáo chỉ cộng đơn đã thanh toán, theo paid_at và múi giờ cửa hàng. Review có danh sách quản trị, đánh giá của bản thân, lọc sao và phản hồi cửa hàng. Xem [quy tắc, API và kiểm thử](../docs/admin-operations.md).

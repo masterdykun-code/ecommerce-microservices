@@ -20,7 +20,7 @@ export function lineMoney(price, quantity) {
 }
 
 export function date(value) {
-  return new Date(value).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return new Date(value).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
 }
 
 export const ORDER_STATES = {

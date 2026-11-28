@@ -16,7 +16,7 @@ from testsupport.gateway import nginx_prefix, running_gateway
     ("POST", "/products/media", "product"), ("GET", "/orders/admin/list", "order"),
     ("GET", "/products?search=keyboard&limit=2", "product"),
     ("PATCH", "/products/42/stock", "product"),
-    ("POST", "/auth/phone/request-code", "auth"), ("POST", "/auth/phone/verify", "auth"), ("GET", "/auth/phone/test-message", "auth"),
+    ("POST", "/auth/phone/change/request-code", "auth"), ("POST", "/auth/phone/change/confirm", "auth"),
     ("GET", "/cart", "cart"), ("PUT", "/cart/items/42", "cart"),
     ("POST", "/orders/checkout", "order"), ("POST", "/orders/some-order/pay", "order"),
     ("GET", "/payments/some-payment", "payment"),
@@ -94,7 +94,7 @@ def test_storefront_and_deep_links_serve_html_without_opening_api_paths(gateway)
     if not (Path(__file__).resolve().parents[2] / 'frontend/dist/index.html').exists():
         pytest.skip('Build frontend with npm run build to verify static serving')
     client, states, addresses, prefix, port = gateway
-    for path in ('/', '/san-pham/1', '/don-hang', '/tai-khoan', '/quan-ly'):
+    for path in ('/', '/san-pham', '/san-pham/1', '/don-hang', '/tai-khoan', '/quan-ly', '/ve-moc', '/lien-he'):
         response = client.get(path)
         assert response.status_code == 200
         assert response.headers['content-type'].startswith('text/html')
@@ -108,6 +108,13 @@ def test_storefront_and_deep_links_serve_html_without_opening_api_paths(gateway)
     assert client.get('/internal/payments').status_code == 404
     assert client.get('/auth/unknown').status_code == 404
     assert all(not state.calls for state in states.values())
+
+
+@pytest.mark.parametrize('method,path', [('POST','/auth/phone/request-code'),('POST','/auth/phone/verify'),('GET','/auth/phone/test-message')])
+def test_removed_phone_sms_routes_never_reach_auth(method, path, gateway):
+    client, states, *_ = gateway
+    assert client.request(method, path).status_code == 404
+    assert not states['auth'].calls
 
 
 @pytest.mark.parametrize("status", [401, 409, 502, 503])

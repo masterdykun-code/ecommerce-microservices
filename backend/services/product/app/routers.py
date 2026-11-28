@@ -2,23 +2,24 @@ from collections import defaultdict
 from uuid import UUID
 
 from commerce_security import Principal, require_admin, require_internal_token
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_session
 from app.models import (
-    InventoryMovement,
     InventoryReservation,
     InventoryReservationItem,
-    Product, StockAdjustment, AdminAudit,
+    Product,
+    StockAdjustment,
+    AdminAudit,
 )
 from app.schemas import (
-    ProductCreate, ProductReplace,
+    ProductCreate,
+    ProductReplace,
     ProductRead,
     ProductUpdate,
-    StockConsumption,
     StockReservationCreate,
     StockReservationRead,
 )
@@ -30,7 +31,8 @@ router = APIRouter()
 def _product_search_statement(search: str):
     term = f"%{search.strip()}%"
     return select(Product).where(
-        or_(Product.name.ilike(term), Product.description.ilike(term))
+        Product.is_active.is_(True),
+        or_(Product.name.ilike(term), Product.sku.ilike(term), Product.description.ilike(term)),
     )
 
 
@@ -52,142 +54,160 @@ def list_products(
     limit: int = Query(default=50, ge=1, le=100),
     session: Session = Depends(get_session),
 ) -> list[Product]:
-    statement = select(Product)
+    statement = select(Product).where(Product.is_active.is_(True))
     if category is not None:
         statement = statement.where(Product.category == category.strip())
     if search is not None:
         if not search.strip():
             raise HTTPException(status_code=422, detail="Search query cannot be blank")
         statement = statement.where(
-            or_(Product.name.ilike(f"%{search.strip()}%"), Product.description.ilike(f"%{search.strip()}%"))
+            or_(
+                Product.name.ilike(f"%{search.strip()}%"),
+                Product.description.ilike(f"%{search.strip()}%"),
+            )
         )
     statement = statement.order_by(Product.id).offset(offset).limit(limit)
     return list(session.scalars(statement))
 
 
+@router.get(
+    "/products/admin/list", response_model=list[ProductRead], dependencies=[Depends(require_admin)]
+)
+def admin_products(
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    return list(session.scalars(select(Product).order_by(Product.id).offset(offset).limit(limit)))
+
+
 @router.get("/products/{product_id}", response_model=ProductRead)
-def get_product(
-    product_id: int = Path(gt=0), session: Session = Depends(get_session)
-) -> Product:
+def get_product(product_id: int = Path(gt=0), session: Session = Depends(get_session)) -> Product:
     product = session.get(Product, product_id)
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")
     return product
 
 
-@router.post("/products", response_model=ProductRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin)])
+@router.post(
+    "/products",
+    response_model=ProductRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
 def create_product(
-    payload: ProductCreate, session: Session = Depends(get_session), actor: Principal = Depends(require_admin)
+    payload: ProductCreate,
+    session: Session = Depends(get_session),
+    actor: Principal = Depends(require_admin),
 ) -> Product:
-    product = Product(**payload.model_dump())
+    product = Product(**payload.model_dump(exclude_none=True))
     session.add(product)
-    session.flush()
-    session.add(AdminAudit(actor_id=actor.user_id, action="PRODUCT_CREATED", target_id=str(product.id), changed_fields=list(payload.model_fields_set)))
+    try:
+        session.flush()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(409, "Mã SKU đã được sử dụng.")
+    session.add(
+        AdminAudit(
+            actor_id=actor.user_id,
+            action="PRODUCT_CREATED",
+            target_id=str(product.id),
+            changed_fields=list(payload.model_fields_set),
+        )
+    )
     session.commit()
     session.refresh(product)
     return product
 
 
 def _admin_update(session, product_id, values, expected_version, actor):
-    product = session.scalar(select(Product).where(Product.id == product_id).with_for_update().execution_options(populate_existing=True))
+    product = session.scalar(
+        select(Product)
+        .where(Product.id == product_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if product is None:
         raise HTTPException(404, "Product not found")
     if "stock" in values:
         if expected_version != product.stock_version:
-            raise HTTPException(409, "Tồn kho đã thay đổi. Hãy tải lại sản phẩm trước khi điều chỉnh.")
-        session.add(StockAdjustment(product_id=product.id, actor_id=actor.user_id, before=product.stock, after=values["stock"]))
+            raise HTTPException(
+                409, "Tồn kho đã thay đổi. Hãy tải lại sản phẩm trước khi điều chỉnh."
+            )
+        session.add(
+            StockAdjustment(
+                product_id=product.id,
+                actor_id=actor.user_id,
+                before=product.stock,
+                after=values["stock"],
+            )
+        )
         product.stock_version += 1
-    session.add(AdminAudit(actor_id=actor.user_id, action="PRODUCT_UPDATED", target_id=str(product.id), changed_fields=sorted(values)))
+    session.add(
+        AdminAudit(
+            actor_id=actor.user_id,
+            action="PRODUCT_UPDATED",
+            target_id=str(product.id),
+            changed_fields=sorted(values),
+        )
+    )
     for field_name, value in values.items():
+        if field_name == "sku" and value is None:
+            continue
         setattr(product, field_name, value)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(409, "Mã SKU đã được sử dụng.")
     session.refresh(product)
     return product
 
 
 @router.put("/products/{product_id}", response_model=ProductRead)
-def replace_product(payload: ProductReplace, product_id: int = Path(gt=0),
-    session: Session = Depends(get_session), actor: Principal = Depends(require_admin)):
-    return _admin_update(session, product_id, payload.model_dump(exclude={"expected_stock_version"}), payload.expected_stock_version, actor)
+def replace_product(
+    payload: ProductReplace,
+    product_id: int = Path(gt=0),
+    session: Session = Depends(get_session),
+    actor: Principal = Depends(require_admin),
+):
+    return _admin_update(
+        session,
+        product_id,
+        payload.model_dump(exclude={"expected_stock_version"}),
+        payload.expected_stock_version,
+        actor,
+    )
 
 
 @router.patch("/products/{product_id}", response_model=ProductRead)
-def update_product(payload: ProductUpdate, product_id: int = Path(gt=0),
-    session: Session = Depends(get_session), actor: Principal = Depends(require_admin)):
-    return _admin_update(session, product_id, payload.model_dump(exclude_unset=True, exclude={"expected_stock_version"}), payload.expected_stock_version, actor)
+def update_product(
+    payload: ProductUpdate,
+    product_id: int = Path(gt=0),
+    session: Session = Depends(get_session),
+    actor: Principal = Depends(require_admin),
+):
+    return _admin_update(
+        session,
+        product_id,
+        payload.model_dump(exclude_unset=True, exclude={"expected_stock_version"}),
+        payload.expected_stock_version,
+        actor,
+    )
 
 
 @router.patch("/products/{product_id}/stock", response_model=ProductRead)
-def set_product_stock(payload: ProductUpdate, product_id: int = Path(gt=0),
-    session: Session = Depends(get_session), actor: Principal = Depends(require_admin)):
+def set_product_stock(
+    payload: ProductUpdate,
+    product_id: int = Path(gt=0),
+    session: Session = Depends(get_session),
+    actor: Principal = Depends(require_admin),
+):
     if payload.model_fields_set != {"stock", "expected_stock_version"}:
         raise HTTPException(422, "Only stock and expected_stock_version are accepted")
-    return _admin_update(session, product_id, {"stock": payload.stock}, payload.expected_stock_version, actor)
-
-
-@router.post("/internal/stock/consume", response_model=ProductRead, dependencies=[Depends(require_internal_token)])
-def consume_stock(
-    payload: StockConsumption,
-    idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
-    session: Session = Depends(get_session),
-) -> Product:
-    """Atomically consume stock; expose this route only to trusted internal callers."""
-    previous_movement = session.get(InventoryMovement, idempotency_key)
-    if previous_movement is not None:
-        if (
-            previous_movement.product_id != payload.product_id
-            or previous_movement.quantity != payload.quantity
-        ):
-            raise HTTPException(status_code=409, detail="Idempotency key was already used")
-        product = session.get(Product, payload.product_id)
-        if product is None:
-            raise HTTPException(status_code=404, detail="Product not found")
-        return product
-
-    result = session.execute(
-        update(Product)
-        .where(
-            Product.id == payload.product_id,
-            Product.stock >= payload.quantity,
-        )
-        .values(
-            stock=Product.stock - payload.quantity, stock_version=Product.stock_version + 1,
-            updated_at=func.now(),
-        )
+    return _admin_update(
+        session, product_id, {"stock": payload.stock}, payload.expected_stock_version, actor
     )
-    if result.rowcount == 0:
-        product_exists = session.get(Product, payload.product_id) is not None
-        session.rollback()
-        if not product_exists:
-            raise HTTPException(status_code=404, detail="Product not found")
-        raise HTTPException(status_code=409, detail="Insufficient stock")
-
-    session.add(
-        InventoryMovement(
-            request_id=idempotency_key,
-            product_id=payload.product_id,
-            quantity=payload.quantity,
-        )
-    )
-    try:
-        session.commit()
-    except IntegrityError:
-        # A concurrent retry may have committed this key first. The stock update
-        # is in the same transaction, so this failed transaction rolls it back.
-        session.rollback()
-        previous_movement = session.get(InventoryMovement, idempotency_key)
-        if previous_movement is None:
-            raise HTTPException(status_code=409, detail="Stock consumption conflict")
-        if (
-            previous_movement.product_id != payload.product_id
-            or previous_movement.quantity != payload.quantity
-        ):
-            raise HTTPException(status_code=409, detail="Idempotency key was already used")
-    product = session.get(Product, payload.product_id)
-    if product is None:  # Defensive: the row was updated in this transaction.
-        raise HTTPException(status_code=404, detail="Product not found")
-    session.refresh(product)
-    return product
 
 
 def _normalize_reservation_items(items) -> list[tuple[int, int]]:
@@ -255,13 +275,17 @@ def reserve_stock(
     for product_id, quantity in requested_items:
         result = session.execute(
             update(Product)
-            .where(Product.id == product_id, Product.stock >= quantity)
-            .values(stock=Product.stock - quantity, stock_version=Product.stock_version + 1, updated_at=func.now())
+            .where(Product.id == product_id, Product.stock >= quantity, Product.is_active.is_(True))
+            .values(
+                stock=Product.stock - quantity,
+                stock_version=Product.stock_version + 1,
+                updated_at=func.now(),
+            )
         )
         if result.rowcount == 0:
-            product_exists = session.scalar(
-                select(Product.id).where(Product.id == product_id)
-            ) is not None
+            product_exists = (
+                session.scalar(select(Product.id).where(Product.id == product_id)) is not None
+            )
             session.rollback()
 
             # A concurrent retry with the same order ID may have committed while
@@ -315,9 +339,7 @@ def reserve_stock(
     response_model=StockReservationRead,
     dependencies=[Depends(require_internal_token)],
 )
-def commit_stock_reservation(
-    order_id: UUID, session: Session = Depends(get_session)
-) -> dict:
+def commit_stock_reservation(order_id: UUID, session: Session = Depends(get_session)) -> dict:
     reservation = session.scalar(
         select(InventoryReservation)
         .where(InventoryReservation.order_id == order_id)
@@ -325,8 +347,10 @@ def commit_stock_reservation(
     )
     if reservation is None:
         raise HTTPException(status_code=404, detail="Inventory reservation not found")
-    if reservation.status == "RELEASED":
-        raise HTTPException(status_code=409, detail="Released inventory cannot be committed")
+    if reservation.status in ("RELEASED", "RETURNED"):
+        raise HTTPException(
+            status_code=409, detail="Released or returned inventory cannot be committed"
+        )
     if reservation.status == "RESERVED":
         reservation.status = "COMMITTED"
         reservation.updated_at = func.now()
@@ -340,9 +364,7 @@ def commit_stock_reservation(
     response_model=StockReservationRead,
     dependencies=[Depends(require_internal_token)],
 )
-def release_stock_reservation(
-    order_id: UUID, session: Session = Depends(get_session)
-) -> dict:
+def release_stock_reservation(order_id: UUID, session: Session = Depends(get_session)) -> dict:
     reservation = session.scalar(
         select(InventoryReservation)
         .where(InventoryReservation.order_id == order_id)
@@ -350,7 +372,7 @@ def release_stock_reservation(
     )
     if reservation is None:
         raise HTTPException(status_code=404, detail="Inventory reservation not found")
-    if reservation.status == "COMMITTED":
+    if reservation.status in ("COMMITTED", "RETURNED"):
         raise HTTPException(status_code=409, detail="Committed inventory cannot be released")
     if reservation.status == "RELEASED":
         return _reservation_response(session, reservation)
@@ -359,7 +381,11 @@ def release_stock_reservation(
         result = session.execute(
             update(Product)
             .where(Product.id == item.product_id)
-            .values(stock=Product.stock + item.quantity, stock_version=Product.stock_version + 1, updated_at=func.now())
+            .values(
+                stock=Product.stock + item.quantity,
+                stock_version=Product.stock_version + 1,
+                updated_at=func.now(),
+            )
         )
         if result.rowcount == 0:
             session.rollback()
@@ -375,32 +401,66 @@ def release_stock_reservation(
     return _reservation_response(session, reservation)
 
 
-@router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin)])
-def delete_product(
-    product_id: int = Path(gt=0), session: Session = Depends(get_session), actor: Principal = Depends(require_admin)
-) -> Response:
-    product = session.scalar(
-        select(Product).where(Product.id == product_id).with_for_update()
+@router.post(
+    "/internal/stock/reservations/{order_id}/return",
+    response_model=StockReservationRead,
+    dependencies=[Depends(require_internal_token)],
+)
+def return_stock(order_id: UUID, session: Session = Depends(get_session)):
+    receipt = session.scalar(
+        select(InventoryReservation)
+        .where(InventoryReservation.order_id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
+    if not receipt:
+        raise HTTPException(404, "Không tìm thấy biên nhận kho.")
+    if receipt.status == "RETURNED":
+        return _reservation_response(session, receipt)
+    if receipt.status != "COMMITTED":
+        raise HTTPException(409, "Chỉ nhập lại hàng đã chốt cho đơn đã thanh toán.")
+    for line in _reservation_items(session, order_id):
+        updated = session.execute(
+            update(Product)
+            .where(Product.id == line.product_id, Product.stock <= 2147483647 - line.quantity)
+            .values(
+                stock=Product.stock + line.quantity,
+                stock_version=Product.stock_version + 1,
+                updated_at=func.now(),
+            )
+        )
+        if updated.rowcount != 1:
+            session.rollback()
+            raise HTTPException(409, "Không thể nhập lại tồn kho; cần kiểm tra sản phẩm.")
+    receipt.status = "RETURNED"
+    session.commit()
+    return _reservation_response(session, receipt)
+
+
+@router.delete(
+    "/products/{product_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_admin)],
+)
+def delete_product(
+    product_id: int = Path(gt=0),
+    session: Session = Depends(get_session),
+    actor: Principal = Depends(require_admin),
+) -> Response:
+    product = session.scalar(select(Product).where(Product.id == product_id).with_for_update())
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")
-    active_reservation = session.scalar(
-        select(InventoryReservationItem.order_id)
-        .join(
-            InventoryReservation,
-            InventoryReservation.order_id == InventoryReservationItem.order_id,
+    if product.is_active:
+        product.is_active = False
+        session.add(
+            AdminAudit(
+                actor_id=actor.user_id,
+                action="PRODUCT_ARCHIVED",
+                target_id=str(product.id),
+                changed_fields=["is_active"],
+            )
         )
-        .where(
-            InventoryReservationItem.product_id == product_id,
-            InventoryReservation.status == "RESERVED",
-        )
-        .limit(1)
-    )
-    if active_reservation is not None:
-        raise HTTPException(status_code=409, detail="Product has an active stock reservation")
-    session.add(AdminAudit(actor_id=actor.user_id, action="PRODUCT_DELETED", target_id=str(product.id), changed_fields=[]))
-    session.delete(product)
-    session.commit()
+        session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

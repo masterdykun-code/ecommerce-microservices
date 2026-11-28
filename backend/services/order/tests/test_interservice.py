@@ -60,7 +60,7 @@ def live_services(tmp_path_factory, request):
     urls = {name: f"http://127.0.0.1:{port}" for name, port in ports.items()}
     paths = {name: temp / f"{name}.sqlite" for name in ports}
     processes, logs = [], []
-    mailbox = MailServer(temp/"mail.jsonl")
+    mailbox = MailServer(temp/"mail.jsonl",require_code=not getattr(request.module,"ORDER_EMAIL_TEST_ENABLED",False))
     paths["mail"] = mailbox.path
     try:
         for name in ports:
@@ -68,10 +68,14 @@ def live_services(tmp_path_factory, request):
                        PRODUCT_SERVICE_URL=urls["product"], CART_SERVICE_URL=urls["cart"],
                        PAYMENT_SERVICE_URL=urls["payment"], INTERNAL_API_TOKEN="integration-test-token",
                        ORDER_SERVICE_URL=urls["order"],
+                       ORDER_EMAIL_ENABLED="true" if getattr(request.module,"ORDER_EMAIL_TEST_ENABLED",False) else "false",
+                       PAYMENT_PROVIDER=getattr(request.module,"PAYMENT_TEST_PROVIDER","mock"),
+                       VNPAY_TMN_CODE="INTEGRATION", VNPAY_HASH_SECRET="integration-sandbox-secret-only",
+                       VNPAY_RETURN_URL="http://localhost:8080/thanh-toan/ket-qua",
                        JWT_SECRET_KEY="integration-jwt-secret-key-at-least-32-bytes-long",
                        JWT_ISSUER="cloud-ecommerce-auth", JWT_AUDIENCE="cloud-ecommerce",
                        SERVICE_TIMEOUT_SECONDS="2", CATALOG_TIMEOUT_SECONDS="2",
-                       EMAIL_VERIFICATION_REQUIRED="true", REQUIRE_SHIPPING_ADDRESS="false", REQUIRE_VERIFIED_PHONE="true" if request.module.__name__.endswith("test_browser") else "false", SMS_BACKEND="local", APP_ENV="development", AUTH_SERVICE_URL=urls["auth"],
+                       EMAIL_VERIFICATION_REQUIRED="true", REQUIRE_SHIPPING_ADDRESS="false", REQUIRE_ACCOUNT_PHONE="true" if request.module.__name__.endswith("test_browser") else "false", APP_ENV="development", AUTH_SERVICE_URL=urls["auth"],
                        SMTP_HOST="127.0.0.1", SMTP_PORT=str(mailbox.port), SMTP_FROM="shop@example.com", SMTP_STARTTLS="false", SMTP_SSL="false", MEDIA_ROOT=str(temp/"uploads"),
                        AUTH_SESSION_CHECK_URL="" if name == "auth" else urls["auth"]+"/internal/auth/introspect")
             log = open(temp / f"{name}.log", "w+", encoding="utf-8")
@@ -99,6 +103,9 @@ def live_services(tmp_path_factory, request):
                 pytest.fail(f"{name} did not start: {log.read()}")
         with httpx.Client(timeout=5, trust_env=False) as http:
             http.test_mailbox = mailbox.messages
+            http.test_smtp_port = mailbox.port
+            http.test_deliveries = mailbox.deliveries
+            http.test_internal_urls = dict(urls)
             if request.param == "gateway":
                 upstreams = {name: f"127.0.0.1:{port}" for name, port in ports.items()}
                 with running_gateway(nginx_prefix(temp / "nginx"), unused_port(), upstreams) as gateway_url:
@@ -327,7 +334,7 @@ def test_real_swagger_openapi_and_health_are_available_for_each_service(live_ser
         assert http.get(urls["auth"] + "/health").json() == {"status": "ok", "service": "gateway"}
 
 
-def test_real_paid_purchase_allows_review_and_moderation_preserves_order_and_stock(live_services):
+def test_real_delivered_purchase_allows_review_and_moderation_preserves_order_and_stock(live_services):
     http, urls, paths = live_services
     customer, headers = customer_headers(http, urls)
     other, other_headers = customer_headers(http, urls)
@@ -337,11 +344,19 @@ def test_real_paid_purchase_allows_review_and_moderation_preserves_order_and_sto
     assert product_response.status_code == 201
     product_id = product_response.json()["id"]
     assert http.put(f"{urls['cart']}/cart/items/{product_id}", headers=headers, json={"quantity": 1}).status_code == 200
-    checkout = http.post(f"{urls['order']}/orders/checkout", headers=headers, json={})
+    checkout = http.post(f"{urls['order']}/orders/checkout", headers=headers, json={"shipping":{"full_name":"Review Buyer","phone":"+84901234567","address":"123 Review Street","city":"Ha Noi"}})
     assert checkout.status_code == 201
     order_id = checkout.json()["id"]
     paid = http.post(f"{urls['order']}/orders/{order_id}/pay", headers=headers, json={"outcome": "success"})
     assert paid.status_code == 200 and paid.json()["status"] == "PAID"
+    before_delivery=http.post(f"{urls['review']}/reviews",headers=headers,json={"product_id":product_id,"rating":5})
+    assert before_delivery.status_code==403
+    previous="UNFULFILLED"
+    for state in ("PACKING","SHIPPED","DELIVERED"):
+        response=http.patch(f"{urls['order']}/orders/admin/{order_id}/fulfillment",headers=admin,
+            json={"expected_status":previous,"status":state,**({"courier":"Test carrier","tracking_number":"TEST-REVIEW"} if state=="SHIPPED" else {})})
+        assert response.status_code==200,response.text
+        previous=state
     body = {"product_id": product_id, "rating": 5, "comment": " Good item "}
     for no_purchase in (other_headers, admin):
         assert http.post(f"{urls['review']}/reviews", headers=no_purchase, json=body).status_code == 403

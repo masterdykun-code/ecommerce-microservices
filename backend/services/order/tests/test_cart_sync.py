@@ -36,9 +36,9 @@ def test_failed_payment_retains_cart_and_restores_inventory(client,headers,backe
     assert backend.products[1]['stock']==5
 
 
-@pytest.mark.parametrize('mode,status',[('unverified',409),('unavailable',503),('timeout',503)])
-def test_new_checkout_requires_live_verified_shipping_phone(mode,status,client,headers,backend,session_factory,monkeypatch):
-    monkeypatch.setenv('REQUIRE_VERIFIED_PHONE','true')
+@pytest.mark.parametrize('mode,status',[('mismatch',409),('unavailable',503),('timeout',503),('wrong-customer',502),('wrong-phone',502),('invalid',502)])
+def test_new_checkout_requires_matching_saved_shipping_phone(mode,status,client,headers,backend,session_factory,monkeypatch):
+    monkeypatch.setenv('REQUIRE_ACCOUNT_PHONE','true')
     backend.phone_mode=mode
     response=client.post('/orders/checkout',headers=headers,json={'shipping':{'full_name':'Test Customer','phone':'0901234567','address':'123 Nguyen Trai','city':'Ho Chi Minh'}})
     assert response.status_code==status,response.text
@@ -46,8 +46,8 @@ def test_new_checkout_requires_live_verified_shipping_phone(mode,status,client,h
     with session_factory() as db:assert db.query(Order).count()==0
 
 
-def test_new_checkout_accepts_verified_canonical_phone(client,headers,backend,monkeypatch):
-    monkeypatch.setenv('REQUIRE_VERIFIED_PHONE','true')
+def test_new_checkout_accepts_saved_canonical_phone(client,headers,backend,monkeypatch):
+    monkeypatch.setenv('REQUIRE_ACCOUNT_PHONE','true')
     response=client.post('/orders/checkout',headers=headers,json={'shipping':{'full_name':'Test Customer','phone':'0901234567','address':'123 Nguyen Trai','city':'Ho Chi Minh'}})
     assert response.status_code==201,response.text
     assert response.json()['shipping']['phone']=='+84901234567'

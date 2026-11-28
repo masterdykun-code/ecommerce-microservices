@@ -1,84 +1,91 @@
-# ecommerce-microservices
+# Mộc — ecommerce-microservices
 
-Đồ án thương mại điện tử với React + Vite, FastAPI, PostgreSQL và Docker Compose. Đã có storefront Mộc, Nginx Gateway, Auth, Product/Catalog, Cart, Order, Payment mô phỏng và Review. Xem [hướng dẫn frontend](frontend/README.md) để chạy giao diện và kiểm thử trình duyệt.
+Đồ án thương mại điện tử môn Điện toán đám mây. Giao diện React + Vite, backend FastAPI, PostgreSQL và Nginx; chạy bằng Docker Compose.
 
-## Cấu trúc project
+## Chức năng
 
-```text
-ecommerce-microservices/
-├── frontend/                  # React + Vite và ảnh giao diện
-├── backend/
-│   ├── services/              # Auth, Product, Cart, Order, Payment, Review
-│   ├── shared/security/       # Package xác thực dùng chung
-│   ├── testsupport/           # Helper kiểm thử Python/Nginx
-│   └── requirements-dev.txt
-├── gateway/                   # Nginx phục vụ web và proxy API
-├── scripts/                   # Seed sản phẩm và tải ảnh mẫu
-├── docs/
-├── compose.yml
-└── compose.debug.yml
-```
+- Đăng ký, đăng nhập Google, xác thực email, quên mật khẩu và sửa hồ sơ.
+- Xem/tìm sản phẩm, lọc giá/danh mục, giỏ hàng và mã giảm giá.
+- Đặt hàng, thanh toán VNPAY Sandbox, theo dõi giao hàng và đặt lại đơn thất bại.
+- Đánh giá sau khi đã nhận hàng; cửa hàng có thể phản hồi.
+- Yêu cầu hủy/trả hàng, admin duyệt và theo dõi hoàn tiền.
+- Admin quản lý SKU, ngừng bán/mở bán lại, tồn kho, doanh thu và email đơn hàng.
 
-Các lệnh cài dependencies, chạy Compose và kiểm thử bên dưới được chạy từ thư mục gốc project. Sau khi chuyển sang cấu trúc này, cài lại dependencies để virtualenv nhận đường dẫn mới của package editable. Xem [hướng dẫn backend](backend/README.md).
+VNPAY Sandbox dùng tiền thử nghiệm. HTTP 200 không tự chứng minh thanh toán hoặc hoàn tiền thành công; hệ thống còn kiểm tra chữ ký và dữ liệu giao dịch.
 
-## Chạy local
+## Chạy bằng Docker
 
-Với bản clone mới chưa có `.env` hoặc database, chạy `python scripts/configure-secrets.py --init`. Nếu đã có dữ liệu, giữ `.env` và xem hướng dẫn nâng cấp trong [tài khoản và vận hành](docs/identity-and-operations.md). Sau khi Docker Engine chạy:
+Cần Docker Desktop/Engine đang chạy và Python 3 để tạo cấu hình.
 
 ```powershell
-docker compose -f compose.yml -f compose.mail.yml up -d --build --wait
-docker compose ps
+# Chỉ chạy bước này khi chưa có .env.
+python scripts/configure-secrets.py --init
+```
+
+Điền SMTP, Google Client ID và VNPAY trong `.env` theo [hướng dẫn cấu hình](docs/manual-cloud-setup.md). Không đưa `.env` lên Git.
+
+```powershell
+docker compose up -d --build --wait
 docker compose exec auth-service python -m app.create_admin --email admin@example.com
 python scripts/seed-demo.py --email admin@example.com
 ```
 
-Mở cửa hàng tại **http://localhost:8080**. Lấy mã email thử nghiệm tại **http://127.0.0.1:8025**; Mailpit không gửi email ra ngoài. Cấu hình Google/SMTP thật theo [hướng dẫn tài khoản](docs/identity-and-operations.md). Gateway tự build và phục vụ frontend; mọi API đi qua cùng địa chỉ. Script seed hỏi mật khẩu admin và chỉ bổ sung sản phẩm mẫu chưa có. Compose mặc định chỉ publish cổng gateway:
+Mở **http://localhost:8080**. Admin không có mật khẩu mặc định; CLI hỏi mật khẩu khi tạo lần đầu. Nếu đã có tài khoản/database, giữ chúng và dùng tài khoản hiện có.
 
-| Service | Đường dẫn qua gateway | Database |
-|---|---|---|
-| Auth | `/auth/...` | auth_db |
-| Product/Catalog | `/products...` | product_db |
-| Cart | `/cart...` | cart_db |
-| Order | `/orders...` | order_db |
-| Payment demo | `/payments...` | payment_db |
-| Review | `/reviews...` | review_db |
+Gateway phục vụ cả frontend và API. Muốn chạy Vite để sửa giao diện nhanh:
 
-Swagger ở `/docs/auth`, `/docs/product`, `/docs/cart`, `/docs/order`, `/docs/payment`, `/docs/review`; health backend ở `/health/{service}`. `/health` là liveness của gateway. Đăng ký customer bằng `/auth/register`, xác thực mã email rồi đăng nhập qua `/auth/login`, dùng bearer token cho API được bảo vệ. Admin quản lý sản phẩm; customer sở hữu giỏ/đơn/giao dịch theo UUID trong JWT và được review sản phẩm đã thanh toán. Gateway chặn `/internal/*`. Xem [Review](backend/services/review/README.md), [Gateway](gateway/README.md), [Auth](backend/services/auth/README.md), [kiến trúc](docs/architecture.md) và [kiểm tra mua hàng/PostgreSQL](docs/checkout-verification.md).
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
 
-Khi cần cổng debug 8001–8006, dùng `docker compose -f compose.yml -f compose.debug.yml up -d --build`. Override chỉ bind localhost, không dùng để triển khai công khai.
+Vite mặc định ở `http://localhost:5173`; backend vẫn chạy bằng Compose. Xem [frontend](frontend/README.md) và [backend](backend/README.md).
 
-## Chạy test
+## Quy tắc đang áp dụng
 
-Từ gốc, tạo `.venv` nếu chưa có rồi cài dependencies chung:
+- Phí ship **25.000đ**, miễn phí từ **500.000đ sau giảm giá**. Đơn cũ giữ số tiền cũ.
+- Ngừng bán chỉ ẩn sản phẩm khỏi danh sách bán; lịch sử đơn vẫn còn.
+- Thanh toán thất bại: đặt lại thành đơn mới, kiểm tra lại giá và kho.
+- Hủy đơn đã trả tiền khi chưa gửi hàng; trả hàng trong **7 ngày sau khi giao**. Hiện chỉ hỗ trợ yêu cầu hoàn toàn bộ đơn.
+- Tiền hoàn được ghi riêng, không sửa giao dịch thanh toán ban đầu.
+- Admin xem chi tiết giao dịch; thao tác đối soát thủ công cũ đã gỡ.
+- Email cũ có trạng thái `HELD` được giữ lại, không tự gửi. Worker gửi các sự kiện mới.
+
+Nếu IPN từ VNPAY bị thiếu và API truy vấn chưa trả kết quả hợp lệ, đơn tiếp tục chờ. Trường hợp này cần kiểm tra merchant; không gán thành công bằng tay.
+
+## Cấu trúc
+
+```text
+frontend/                  Giao diện khách và admin
+backend/services/          auth, product, cart, order, payment, review
+backend/shared/security/   Xác thực và ghi nhận request dùng chung
+backend/testsupport/       Kiểm thử HTTP, PostgreSQL và SMTP giả
+gateway/                  Nginx và cấu hình phục vụ web
+deploy/                   HTTPS, giám sát và lịch tác vụ Linux
+scripts/                  Cấu hình, kiểm thử, phát hành và sao lưu
+docs/                     Kiến trúc, dữ liệu và hướng dẫn vận hành
+```
+
+## Kiểm thử
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
-foreach ($suite in @('backend/shared/security/tests', 'backend/services/auth/tests', 'backend/services/product/tests', 'backend/services/cart/tests', 'backend/services/payment/tests', 'backend/services/review/tests', 'gateway/tests', 'backend/services/order/tests')) {
-    & .\.venv\Scripts\python.exe -m pytest $suite -q
-    if ($LASTEXITCODE -ne 0) { throw "Tests failed: $suite" }
-}
+npm ci --prefix frontend
+.\.venv\Scripts\python.exe scripts/run-tests.py --browser
+.\.venv\Scripts\python.exe backend/testsupport/check_postgres_commerce.py
 ```
 
-Mỗi service chạy pytest trong tiến trình riêng vì cùng dùng package tên `app`. Test tích hợp chạy sáu API, Nginx thật, migration và đối chiếu SQL trên SQLite. Để chạy đủ test gateway, cài Nginx vào PATH hoặc đặt `NGINX_BINARY` theo [hướng dẫn](gateway/README.md); nếu thiếu binary các test cần Nginx sẽ skip. Khóa hàng/cạnh tranh PostgreSQL cần kiểm tra bổ sung bằng Compose.
+Kiểm thử dùng database tạm, SMTP giả và thanh toán giả. Không dùng giao dịch hay email thật để chạy test. Trên Windows, test trình duyệt dùng Edge; trên Linux cần cài Chromium cho Playwright.
 
-Docker build API dùng context gốc để cài `backend/shared/security`; gateway cũng dùng context gốc với `gateway/Dockerfile` để build frontend. `.dockerignore` loại secrets local, công cụ test, virtualenv và cache. Compose giữ database trong volume riêng. Payment vẫn là mô phỏng. Đã có thời hạn giữ kho, worker đối soát, phiên có thể thu hồi, upload ảnh, trạng thái giao hàng riêng và cấu hình HTTPS. Xem [triển khai Linux VM, backup và restore](docs/cloud-deployment.md).
+## Tài liệu
 
-## Quản trị vận hành
+- [Kiến trúc và luồng mua hàng](docs/architecture.md)
+- [Bảng dữ liệu và quan hệ](docs/database.md)
+- [Các chỗ cần điền thủ công](docs/manual-cloud-setup.md)
+- [Triển khai Linux VM](docs/cloud-deployment.md)
+- [Giám sát](docs/monitoring.md) · [Sao lưu/thử lỗi](docs/cloud-experiments.md)
+- [Kết quả kiểm chứng theo từng lần cập nhật](docs/implementation-verification.md)
 
-Admin mở **http://localhost:8080/quan-ly** để xem doanh thu theo ngày/tuần/tháng/năm, xuất CSV, quản lý sản phẩm, tạo và theo dõi mã giảm giá, quản lý/phản hồi đánh giá. Khách áp mã trong giỏ và viết bình luận sau khi đã thanh toán sản phẩm. Xem [quy tắc nghiệp vụ, API và cách kiểm tra](docs/admin-operations.md).
-
-## Tài khoản và vận hành mới
-
-Đăng nhập Google, xác thực email/quên mật khẩu bằng mã, thu hồi phiên, nhận hàng, quản lý giao hàng, sửa kho chống ghi đè, upload ảnh và nhật ký admin: [hướng dẫn chi tiết](docs/identity-and-operations.md). CI tự kiểm tra backend/frontend/Compose và PostgreSQL; xem [triển khai](docs/cloud-deployment.md).
-
-Xem [hướng dẫn giỏ hàng và xác nhận điện thoại](docs/cart-and-phone-verification.md) để thử OTP local, kiểm tra tồn kho và trừ giỏ sau thanh toán.
-
-## Hoàn thiện triển khai và kiểm chứng cloud
-
-- [Những chỗ cần điền thủ công: VM, domain, SMTP/SMS, GitHub secrets, S3](docs/manual-cloud-setup.md).
-- [Prometheus, Grafana, cảnh báo và request ID](docs/monitoring.md).
-- [Lab lỗi, đối chiếu PostgreSQL và thử tải 1–2 replica](docs/cloud-experiments.md).
-- [Kết quả kiểm thử thực tế](docs/implementation-verification.md).
-
-Workflow CI kiểm tra code và Docker; publish/deploy được gọi thủ công, yêu cầu CI thành công đúng SHA trên develop. `scripts/release.py` chốt image digest, backup/restore thử trước migration và giữ ứng dụng dừng nếu nâng cấp thất bại trong bảo trì. Cần cấu hình thủ công theo tài liệu trước khi chạy trên VM thật.
+Cách tự kiểm tra giao diện và đối chiếu SQL: [mua hàng, giao hàng và hoàn tiền](docs/commerce-operations.md).

@@ -7,14 +7,24 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 OrderStatus = Literal[
-    "CHECKOUT_PENDING", "PENDING_PAYMENT", "CHECKOUT_FAILED", "CANCEL_PENDING", "CANCELLED",
-    "PAYMENT_PENDING", "PAYMENT_CONFIRMING", "PAYMENT_RELEASING", "PAID", "PAYMENT_FAILED",
+    "CHECKOUT_PENDING",
+    "PENDING_PAYMENT",
+    "CHECKOUT_FAILED",
+    "CANCEL_PENDING",
+    "CANCELLED",
+    "PAYMENT_PENDING",
+    "PAYMENT_CONFIRMING",
+    "PAYMENT_RELEASING",
+    "PAID",
+    "PAYMENT_FAILED",
 ]
 
 
 class CouponCodeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    coupon_code: str | None = Field(default=None, min_length=3, max_length=32, pattern=r"^[A-Z0-9][A-Z0-9_-]*$")
+    coupon_code: str | None = Field(
+        default=None, min_length=3, max_length=32, pattern=r"^[A-Z0-9][A-Z0-9_-]*$"
+    )
 
     @field_validator("coupon_code", mode="before")
     @classmethod
@@ -32,16 +42,19 @@ class ShippingAddress(BaseModel):
 
 class CheckoutRequest(CouponCodeRequest):
     """Server prices and identity; delivery details are snapshotted with the order."""
+
     shipping: ShippingAddress | None = None
 
     @field_validator("shipping")
     @classmethod
-    def canonical_recipient_phone(cls,value):
+    def canonical_recipient_phone(cls, value):
         if value is not None:
             from commerce_security.phone_numbers import normalize_phone
-            phone=normalize_phone(value.phone)
-            if phone is None:raise ValueError("Phone is required")
-            return value.model_copy(update={"phone":phone})
+
+            phone = normalize_phone(value.phone)
+            if phone is None:
+                raise ValueError("Phone is required")
+            return value.model_copy(update={"phone": phone})
         return value
 
 
@@ -66,6 +79,11 @@ class OrderRead(BaseModel):
     cancellation_reason: str | None
     checkout_expires_at: datetime | None
     status: OrderStatus
+    shipping_fee: Decimal
+    payment_provider: Literal["mock", "vnpay_sandbox"]
+    replaces_order_id: UUID | None
+    return_supported: bool
+    delivered_at: datetime | None
     total_amount: Decimal
     subtotal_amount: Decimal
     discount_amount: Decimal
@@ -85,7 +103,11 @@ class OrderRead(BaseModel):
     @field_validator("paid_at", "created_at", "updated_at", "checkout_expires_at", "cart_synced_at")
     @classmethod
     def utc_dates(cls, value):
-        return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
+        return (
+            value.replace(tzinfo=timezone.utc)
+            if value is not None and value.tzinfo is None
+            else value
+        )
 
 
 class CartLine(BaseModel):
@@ -116,6 +138,7 @@ class CartSnapshot(BaseModel):
 
 
 class ProductSnapshot(BaseModel):
+    is_active: bool = True
     id: int = Field(gt=0, strict=True)
     name: str = Field(min_length=1, max_length=200)
     price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
@@ -124,7 +147,7 @@ class ProductSnapshot(BaseModel):
 
 class ReservationSnapshot(BaseModel):
     order_id: UUID
-    status: Literal["RESERVED", "COMMITTED", "RELEASED"]
+    status: Literal["RESERVED", "COMMITTED", "RELEASED", "RETURNED"]
     items: list[CartLine] = Field(min_length=1, max_length=1000)
 
 
@@ -196,6 +219,7 @@ class CouponRead(CouponCreate):
 
 
 class CouponPreview(BaseModel):
+    shipping_fee: Decimal = Decimal("0")
     coupon_code: str
     subtotal_amount: Decimal
     discount_amount: Decimal
@@ -211,6 +235,9 @@ class CouponPage(BaseModel):
 
 
 class RevenuePoint(BaseModel):
+    shipping_amount: Decimal = Decimal("0")
+    refund_amount: Decimal = Decimal("0")
+    net_amount: Decimal = Decimal("0")
     period_start: date
     subtotal_amount: Decimal
     discount_amount: Decimal
@@ -220,6 +247,7 @@ class RevenuePoint(BaseModel):
 
 
 class RevenueReport(BaseModel):
+    source: Literal["all", "mock", "vnpay_sandbox"] = "all"
     period: Literal["day", "week", "month", "year"]
     start_date: date
     end_date: date
@@ -262,4 +290,50 @@ class CartCompletionSnapshot(BaseModel):
 class PhoneEligibilitySnapshot(BaseModel):
     customer_id: UUID
     phone: str
-    verified: bool = Field(strict=True)
+    matches_account: bool = Field(strict=True)
+
+
+class PaymentSessionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class GatewaySession(BaseModel):
+    id: UUID
+    order_id: UUID
+    customer_id: UUID
+    amount: Decimal = Field(gt=0, max_digits=26, decimal_places=2)
+    currency: Literal["VND"]
+    status: Literal["PENDING", "SUCCEEDED", "FAILED"]
+    payment_url: str | None
+    expires_at: datetime
+    provider: Literal["vnpay_sandbox"]
+
+    paid_at: datetime | None = None
+    paid_at_estimated: bool = True
+
+
+class NotificationContact(BaseModel):
+    customer_id: UUID
+    email: str = Field(min_length=3, max_length=320)
+    eligible: bool = Field(strict=True)
+
+    @field_validator("email")
+    @classmethod
+    def valid_mailbox(cls, value):
+        from email.utils import parseaddr
+
+        if "\r" in value or "\n" in value or "@" not in value or parseaddr(value)[1] != value:
+            raise ValueError("Invalid notification address")
+        return value
+
+
+class RefundSnapshot(BaseModel):
+    id: UUID
+    order_id: UUID
+    payment_id: UUID
+    customer_id: UUID
+    amount: Decimal = Field(gt=0, max_digits=26, decimal_places=2)
+    currency: Literal["VND"]
+    status: Literal["PENDING", "SUCCEEDED", "FAILED"]
+    provider: Literal["mock", "vnpay_sandbox"]
+    last_error: str | None = None

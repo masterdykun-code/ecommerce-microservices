@@ -9,11 +9,14 @@ app = FastAPI(
     version="1.0.0",
 )
 from app.media import router as media_router
+
 app.include_router(media_router)
 app.include_router(router)
 
 from app.audit import router as audit_router
+
 app.include_router(audit_router)
 
 from commerce_security.observability import instrument
+
 instrument(app, "product")

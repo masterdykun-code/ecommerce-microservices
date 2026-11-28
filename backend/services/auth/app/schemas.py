@@ -1,10 +1,17 @@
 from app.phone_numbers import normalize_phone
 from datetime import date, datetime, timedelta, timezone
-import re
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 
 class Credentials(BaseModel):
@@ -33,9 +40,6 @@ class UserRead(BaseModel):
     is_email_verified: bool
     full_name: str | None = None
     phone: str | None = None
-    is_phone_verified: bool = False
-    phone_verified_at: datetime | None = None
-    phone_verification_method: Literal["local", "twilio"] | None = None
     date_of_birth: date | None = None
     address: str | None = None
     city: str | None = None
@@ -117,18 +121,19 @@ class IntrospectionRequest(BaseModel):
     token: SecretStr = Field(min_length=1, max_length=10000)
 
 
-class PhoneRequest(BaseModel):
-    model_config=ConfigDict(extra="forbid")
-    phone: str = Field(min_length=9,max_length=30)
+class PhoneChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    phone: str = Field(min_length=9, max_length=30)
 
-    @field_validator("phone",mode="before")
+    @field_validator("phone", mode="before")
     @classmethod
-    def canonical_phone(cls,value):
-        value=normalize_phone(value)
-        if value is None:raise ValueError("Phone is required")
+    def canonical_phone(cls, value):
+        value = normalize_phone(value)
+        if value is None:
+            raise ValueError("Phone is required")
         return value
 
 
-class PhoneVerifyRequest(PhoneRequest):
+class PhoneChangeConfirm(PhoneChangeRequest):
     challenge_id: UUID
     code: str = Field(pattern=r"^[0-9]{6}$")

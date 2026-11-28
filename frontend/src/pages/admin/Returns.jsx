@@ -1,0 +1,273 @@
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { useStore } from '../../Store';
+import { request, errorText } from '../../lib/api';
+import { money, date, FULFILLMENT_STATES } from '../../lib/format';
+import { returnLabels } from '../../lib/returns';
+import { Button, Dialog } from '../../components/UI';
+
+const labels = {
+  approve: 'Duyệt yêu cầu',
+  reject: 'Từ chối',
+  received: 'Đã nhận lại hàng',
+  refund: 'Xác nhận hoàn tiền',
+  refresh: 'Kiểm tra kết quả hoàn tiền',
+};
+function actions(row) {
+  if (row.status === 'REQUESTED') return ['approve', 'reject'];
+  if (row.status === 'APPROVED') return [row.kind === 'RETURN' ? 'received' : 'refund'];
+  if (row.status === 'RETURN_RECEIVED') return ['refund'];
+  if (row.status === 'REFUND_PENDING') return [row.refund_id ? 'refresh' : 'refund'];
+  return [];
+}
+export default function Returns() {
+  const { session } = useStore();
+  const [rows, setRows] = useState([]),
+    [status, setStatus] = useState(''),
+    [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(false),
+    [error, setError] = useState('');
+  const [selected, setSelected] = useState(null),
+    [note, setNote] = useState(''),
+    [accepted, setAccepted] = useState(false),
+    [busy, setBusy] = useState(false),
+    [actionError, setActionError] = useState('');
+  const sequence = useRef(0),
+    inFlight = useRef(false);
+  async function load(start = offset, signal) {
+    const version = ++sequence.current;
+    setLoading(true);
+    setError('');
+    try {
+      const data = await request(
+        '/orders/admin/returns?' +
+          new URLSearchParams({ offset: start, limit: 20, ...(status ? { status } : {}) }),
+        { token: session.token, signal },
+      );
+      if (version === sequence.current) {
+        setRows(data);
+        setOffset(start);
+      }
+    } catch (failure) {
+      if (!signal?.aborted && version === sequence.current) setError(errorText(failure));
+    } finally {
+      if (!signal?.aborted && version === sequence.current) setLoading(false);
+    }
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    load(0, controller.signal);
+    return () => {
+      sequence.current++;
+      controller.abort();
+    };
+  }, [status, session.token]);
+  function open(row) {
+    setSelected(row);
+    setNote('');
+    setAccepted(false);
+    setActionError('');
+  }
+  async function handle(action) {
+    if (inFlight.current) return;
+    if (note.trim().length < 5) {
+      setActionError('Nhập ghi chú xử lý ít nhất 5 ký tự.');
+      return;
+    }
+    if (action === 'refund' && !accepted) {
+      setActionError('Cần xác nhận số tiền trước khi gửi lệnh hoàn.');
+      return;
+    }
+    inFlight.current = true;
+    setBusy(true);
+    setActionError('');
+    try {
+      const result = await request(`/orders/admin/returns/${selected.id}/action`, {
+        method: 'POST',
+        token: session.token,
+        body: { action, expected_status: selected.status, note: note.trim() },
+      });
+      setSelected(result);
+      setAccepted(false);
+      setNote('');
+      await load();
+    } catch (failure) {
+      setActionError(errorText(failure));
+      await load();
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="admin-returns">
+      <div className="section-heading console-page-title">
+        <div>
+          <p className="eyebrow">CHĂM SÓC SAU MUA HÀNG</p>
+          <h1>Đổi trả & hoàn tiền</h1>
+          <p className="muted">
+            Duyệt yêu cầu, xác nhận nhận lại hàng và theo dõi kết quả hoàn tiền.
+          </p>
+        </div>
+        <Button variant="outline" busy={loading} onClick={() => load()}>
+          <RefreshCw size={15} />
+          Làm mới
+        </Button>
+      </div>
+      <label className="return-filter">
+        Trạng thái
+        <select value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option value="">Tất cả</option>
+          {Object.entries(returnLabels).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Đơn hàng</th>
+              <th>Yêu cầu</th>
+              <th>Số tiền</th>
+              <th>Trạng thái</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>
+                  <strong>#{row.order_id.slice(0, 8).toUpperCase()}</strong>
+                  <small>{date(row.created_at)}</small>
+                </td>
+                <td>{row.kind === 'CANCEL' ? 'Hủy trước khi giao' : 'Trả hàng'}</td>
+                <td>{money(row.amount)}</td>
+                <td>{returnLabels[row.status]}</td>
+                <td>
+                  <button className="text-link" onClick={() => open(row)}>
+                    Xử lý
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && !loading && <p className="admin-empty">Chưa có yêu cầu phù hợp.</p>}
+      </div>
+      <div className="reconciliation-pagination">
+        <span>Trang {Math.floor(offset / 20) + 1}</span>
+        <div>
+          <Button
+            variant="outline"
+            disabled={!offset || loading}
+            onClick={() => load(Math.max(0, offset - 20))}
+          >
+            <ChevronLeft size={15} />
+            Trước
+          </Button>
+          <Button
+            variant="outline"
+            disabled={rows.length < 20 || loading}
+            onClick={() => load(offset + 20)}
+          >
+            Sau
+            <ChevronRight size={15} />
+          </Button>
+        </div>
+      </div>
+      {selected && (
+        <Dialog
+          title={'Yêu cầu đơn #' + selected.order_id.slice(0, 8).toUpperCase()}
+          onClose={() => {
+            if (!busy) setSelected(null);
+          }}
+          className="admin-dialog"
+        >
+          <div className="return-case-summary">
+            <span>{selected.kind === 'CANCEL' ? 'Hủy và hoàn tiền' : 'Trả hàng và hoàn tiền'}</span>
+            <strong>{returnLabels[selected.status]}</strong>
+            <p>{selected.reason}</p>
+            <dl>
+              <dt>Tổng đề nghị hoàn</dt>
+              <dd>{money(selected.amount)}</dd>
+              <dt>Giao hàng</dt>
+              <dd>{FULFILLMENT_STATES[selected.order.fulfillment_status]}</dd>
+              <dt>Nhập lại kho</dt>
+              <dd>{selected.stock_returned ? 'Đã nhập lại' : 'Chưa nhập lại'}</dd>
+              <dt>Nguồn thanh toán</dt>
+              <dd>
+                {selected.order.payment_provider === 'mock' ? 'Mock thử nghiệm' : 'VNPAY Sandbox'}
+              </dd>
+            </dl>
+          </div>
+          {selected.status === 'REFUND_PENDING' && (
+            <p className="pending-note" role="status">
+              Đang chờ kết quả xác thực từ cổng. Trạng thái này chưa xác nhận tiền đã được hoàn.
+            </p>
+          )}
+          {selected.status === 'REFUND_FAILED' && (
+            <p className="form-error" role="alert">
+              Cổng chưa hoàn tiền thành công. Cần kiểm tra trên merchant trước khi xử lý tiếp.
+            </p>
+          )}
+          {selected.status === 'REFUNDED' && (
+            <p className="reconciliation-message" role="status">
+              Đã nhận xác nhận hoàn tiền. Giao dịch thanh toán ban đầu vẫn được giữ trong lịch sử.
+            </p>
+          )}
+          {actions(selected).length > 0 && (
+            <div className="form-stack">
+              <label>
+                Ghi chú xử lý
+                <textarea
+                  aria-label="Ghi chú xử lý"
+                  rows={3}
+                  minLength={5}
+                  maxLength={500}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                />
+              </label>
+              {actions(selected).includes('refund') && (
+                <label className="admin-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={accepted}
+                    onChange={(event) => setAccepted(event.target.checked)}
+                  />
+                  Tôi đã kiểm tra đơn và đồng ý hoàn toàn bộ {money(selected.amount)}.
+                </label>
+              )}
+              {actionError && (
+                <p className="form-error" role="alert">
+                  {actionError}
+                </p>
+              )}
+              <div className="dialog-actions">
+                {actions(selected).map((action) => (
+                  <Button
+                    key={action}
+                    variant={action === 'reject' ? 'outline' : 'primary'}
+                    busy={busy}
+                    onClick={() => handle(action)}
+                  >
+                    {labels[action]}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+          {selected.admin_note && <p className="muted">Ghi chú gần nhất: {selected.admin_note}</p>}
+        </Dialog>
+      )}
+    </section>
+  );
+}

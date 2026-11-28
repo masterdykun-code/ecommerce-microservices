@@ -5,7 +5,7 @@
 Giữ nguyên `.env` hiện có. File này đã có mật khẩu Grafana ngẫu nhiên sau lần bổ sung giám sát. Với bản clone mới, `python scripts/configure-secrets.py --init` sinh mật khẩu cùng các secrets khác.
 
 ```sh
-docker compose -f compose.yml -f compose.mail.yml -f compose.resources.yml -f compose.monitoring.yml up -d --build --wait --wait-timeout 240
+docker compose -f compose.yml -f compose.resources.yml -f compose.monitoring.yml up -d --build --wait --wait-timeout 240
 python scripts/check-stack.py --monitoring
 ```
 
@@ -15,7 +15,8 @@ python scripts/check-stack.py --monitoring
 | Grafana | http://localhost:3000 | User `admin`; mật khẩu `GRAFANA_ADMIN_PASSWORD` trong `.env` |
 | Prometheus | http://localhost:9090 | Targets, PromQL và rules |
 | Alertmanager | http://localhost:9093 | Alert đang hoạt động; chưa gửi thông báo ngoài nếu chưa cấu hình receiver |
-| Mailpit | http://localhost:8025 | Email local; không gửi ra Internet |
+
+Stack kèm giám sát có 18 container khi bật cả notification-worker, không gồm Mailpit. Email dùng SMTP trong `.env`; chỉ thêm `compose.mail.yml` khi chủ động thử hộp thư nội bộ, vì overlay này thay cấu hình SMTP thật.
 
 Dashboard `Commerce Cloud Operations` được provision từ `deploy/monitoring/grafana/`. Datasource `commerce-prometheus` trỏ Prometheus nội bộ. Không mở các cổng giám sát ra Internet; trên VM truy cập qua SSH tunnel.
 
@@ -52,3 +53,6 @@ Dùng ID từ response để tìm một luồng. Log được rotate 10 MiB × 3
 Prometheus giữ tối đa 7 ngày/1 GB time series. Named volume giữ dashboard storage, metrics và alert state qua recreate. Vì cùng VM với ứng dụng, giám sát này cũng dừng nếu VM mất; muốn phát hiện VM mất hoàn toàn cần uptime monitor/notification ngoài VM.
 
 Kiểm tra cấu hình bằng `docker compose -f compose.yml -f compose.monitoring.yml exec -T prometheus promtool check config /etc/prometheus/prometheus.yml`. Phiên bản đã chọn theo [Prometheus releases](https://prometheus.io/download/) và [Grafana releases](https://github.com/grafana/grafana/releases); cập nhật có kiểm thử khi bản vá mới xuất hiện.
+
+
+Email giao dịch: Order cung cấp `commerce_notification_outbox{state="DEAD"}` để đếm email cần xử lý và `commerce_notification_oldest_pending_seconds` để theo dõi hàng đợi chậm. SMTP worker có healthcheck riêng. Thư cũ được giữ bằng trạng thái HELD trước khi bật gửi sự kiện mới; HELD không tính là thư chờ gửi. Lỗi gửi thư không làm sai trạng thái tiền/đơn.

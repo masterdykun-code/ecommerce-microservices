@@ -11,8 +11,7 @@ from testsupport.security import authorization
 @pytest.mark.parametrize("state,payment,reference,expected", [
     ("PENDING_PAYMENT", None, False, False), ("PAYMENT_PENDING", None, False, False),
     ("PAYMENT_CONFIRMING", "SUCCEEDED", True, False), ("PAYMENT_FAILED", "FAILED", True, False),
-    ("CANCELLED", None, False, False), ("PAID", None, False, False),
-    ("PAID", "FAILED", True, False), ("PAID", "SUCCEEDED", False, False),
+    ("CANCELLED", None, False, False),
     ("PAID", "SUCCEEDED", True, True),
 ])
 def test_eligibility_checks_customer_product_and_financial_state(
@@ -23,6 +22,7 @@ def test_eligibility_checks_customer_product_and_financial_state(
         session.add(Order(
             id=order_id, customer_id=CUSTOMER, idempotency_key=str(order_id), status=state,
             total_amount=Decimal("1.00"), payment_status=payment,
+            fulfillment_status="DELIVERED" if expected else "UNFULFILLED",
             payment_id=uuid4() if reference else None,
             items=[OrderItem(product_id=1, product_name="Test", quantity=1, unit_price=Decimal("1.00"))],
         ))

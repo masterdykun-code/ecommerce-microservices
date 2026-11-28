@@ -1,5 +1,201 @@
 # Kiểm chứng tính năng và triển khai
 
+## 28/11/2026 — Hoàn thiện nghiệp vụ, dọn mã nguồn và nâng cấp Docker local
+
+Đây là kết quả mới nhất. Các mục phía dưới giữ lại lịch sử, có thể mô tả cấu hình hoặc số lượng container của các lần trước.
+
+### Đã thay đổi
+
+- SKU duy nhất, ngừng bán/mở bán lại; giữ sản phẩm và đơn cũ. Gỡ API trừ kho trực tiếp cũ.
+- Phí ship 25.000đ, miễn từ 500.000đ sau giảm giá. Backend tính quote và lưu phí vào đơn; đơn cũ giữ phí 0, tổng cũ không đổi.
+- Đặt lại đơn thanh toán thất bại thành đơn mới, kiểm tra lại giá/tồn kho.
+- Đánh giá mới sau khi giao hàng; giữ đánh giá lịch sử.
+- Khách yêu cầu hủy/trả; admin duyệt, xác nhận nhận lại hàng và hoàn toàn bộ. Payment lưu khoản hoàn riêng, giữ giao dịch thu gốc. Kết quả chưa rõ tiếp tục chờ, không gửi lệnh hoàn lặp.
+- Báo cáo lọc mock/VNPAY, có phí ship, tiền hoàn và doanh thu ròng. Thời điểm hoàn quyết định kỳ ghi nhận khoản hoàn.
+- Bỏ API đối soát thủ công, giữ IPN/QueryDr phục hồi tự động và dữ liệu lịch sử.
+- Tách form sản phẩm, tính tổng giỏ và thao tác sau mua thành các file riêng; định dạng frontend/backend, bỏ 27 import thừa. Thêm kiểm tra định dạng vào CI.
+- README gốc, backend, frontend và 6 service đã viết lại. Thêm sơ đồ dữ liệu và hướng dẫn tự kiểm tra; các chỗ cần cấu hình thủ công có vị trí/nội dung trong `manual-cloud-setup.md`.
+
+### Kết quả kiểm thử
+
+| Phần | Kết quả |
+|---|---|
+| Backend, shared security, gateway, scripts | 561 passed; gồm 28 kiểm thử HTTP giữa các service |
+| Frontend unit | 30 passed |
+| Trình duyệt Edge với 6 API thật và database tạm | 37 passed; wrapper có 1 skipped vì chỉ dùng biến thể gateway |
+| PostgreSQL | 9 script qua kiểm tra migration, cạnh tranh tồn kho, mã giảm giá, giỏ, tài khoản, worker, VNPAY giả và email giả |
+| Khóa hoàn tiền sau sửa lỗi | 8 lượt × 8 yêu cầu đồng thời, một ý định hoàn và một email kết quả mỗi lượt |
+| Kiểm tra lại sau sửa khóa | 39 kiểm thử liên quan và 3 luồng browser passed |
+| Kiểm tra mã/build | Ruff, Prettier, Vite build, Compose local/mail/cloud, Nginx config passed |
+
+Lượt PostgreSQL bổ sung tìm ra deadlock giữa thao tác hoàn và khóa cha của email outbox. Đã sửa các nhánh tiếp tục giao dịch để luôn khóa Order trước ReturnRequest; kiểm tra đồng thời lặp lại không còn lỗi.
+
+Có cảnh báo deprecation từ TestClient/Alembic trong bộ test; không có lỗi test còn mở. Các giao dịch hoàn, SMTP và VNPAY trong test đều giả lập; không gửi thư thật hoặc hoàn giao dịch có sẵn để chạy kiểm thử.
+
+### Dữ liệu và Docker local
+
+- Sao lưu tại `.tools/completion-backup-final`: 6 dump PostgreSQL, ảnh và manifest. Đã phục hồi thử vào 6 database tạm, đối chiếu số dòng/checksum ảnh.
+- Đã áp dụng Auth `0007_expiry_indexes`, Product `0006_product_lifecycle`, Payment `0003_refunds`, Order `0008_commerce_operations`.
+- Sau migration, toàn bộ dòng/cột cũ của 25 bảng (186 dòng trước dọn) khớp dấu kiểm tra trước nâng cấp. Sau các thao tác được phép, 22 bảng còn lại vẫn khớp; ba bảng thay đổi là phiên hết hạn, mã hết hạn và email được giữ lại.
+- 10 thư trước `2026-11-28T15:18:35+00:00` chuyển `HELD`, không xóa và không gửi. Notification worker đã bật cho sự kiện mới. Lần kiểm tra cuối: 10 HELD, 0 SENT.
+- Dọn 10 phiên đăng nhập và 1 mã email hết hạn sau dry-run, giữ thêm ít nhất 1 ngày. Không xóa tài khoản hoặc lịch sử mua hàng.
+- Đối chiếu 10 đơn: số tiền, chủ đơn, Payment, biên nhận Cart và tồn kho đều khớp; không tồn âm hoặc trùng số điện thoại. Schema cả 6 database khớp model, 27 bảng nghiệp vụ.
+- 18 container đang chạy; các container có healthcheck đều healthy. `check-stack --monitoring` và `preflight --monitoring` đạt.
+
+### Còn cần làm bên ngoài
+
+Chỉ cập nhật Docker local trong lần này; **VM AWS chưa nhận phiên bản mới**, lịch dọn Auth chưa cài trên VM. Hướng dẫn ở [cấu hình thủ công](manual-cloud-setup.md#các-cấu-hình-mới-cần-kiểm-tra), [lịch dọn phiên](manual-cloud-setup.md#dọn-phiên-đăng-nhập-trên-vm).
+
+Chưa xác minh Refund với merchant VNPAY đang dùng. Merchant cần hỗ trợ Refund; QueryDr 99 vẫn cần kiểm tra với VNPAY. Không coi test provider giả là xác nhận hoàn tiền ngoài hệ thống. Cập nhật `STORE_PUBLIC_URL` theo URL thật trước khi gửi email cho khách ngoài máy local.
+
+
+## 28/11/2026 — Bỏ đối soát thủ công khỏi admin theo yêu cầu
+
+Tab Thanh toán giữ danh sách/lọc và xem dữ liệu, đổi nút Đối chiếu thành **Chi tiết**. Đã gỡ form lý do, POST đối soát, đếm ngược, lỗi/lịch sử truy vấn khỏi giao diện. Chi tiết/Tải trạng thái chỉ GET Payment và Order; không gọi VNPAY hoặc tự sửa trạng thái. Cảnh báo khi số tiền/trạng thái Payment và Order mâu thuẫn và nhật ký email được giữ.
+
+Chỉ thay frontend và hướng dẫn. IPN, API vận hành có audit, QueryDr tự động của phiên hết hạn và worker xử lý đơn được giữ nguyên; không migration hay thay đổi dữ liệu PostgreSQL. Bỏ nút không sửa lỗi QueryDr bên ngoài: nếu thiếu IPN và truy vấn tự động không có kết quả xác thực, đơn có thể tiếp tục chờ, cần kiểm tra merchant VNPAY.
+
+Kiểm thử trong lượt này: **21 Payment VNPAY + 12 Order VNPAY flow = 33 backend passed**, **29 frontend unit passed**, **5 Edge browser passed** (GET chỉ đọc/pending không thành paid, đơn đã paid không có form truy vấn, cảnh báo số tiền sai, retry email giả, quyền khách). Browser wrapper: 1 passed, 1 skipped theo thiết kế. Có cảnh báo TestClient deprecation; không có test lỗi. Vite build và Docker gateway build đạt; gateway local đã cập nhật. Không gửi email thật, không tạo thanh toán/truy vấn VNPAY trong lượt này; SMTP worker không được khởi động.
+
+## 28/11/2026 — Điều tra tiếp giao dịch 15752466 và sửa bố cục thông báo
+
+Đơn mới `07AC641B` có payment 15752466 SUCCEEDED/00, ledger cùng số tiền 690.000 VND, Order PAID, cleanup APPLIED. PostgreSQL xác nhận reservation COMMITTED cho 1 sản phẩm 1, tồn còn 9 và biên nhận Cart đã loại đúng 1 đơn vị. Không đổi tài chính/kho/giỏ trong lượt điều tra.
+
+Hai truy vấn chỉ đọc có kiểm soát: giao dịch 15752425 đổi duy nhất IP sang IP công khai máy chủ; giao dịch 15752466 đổi duy nhất Request ID sang số. Cả hai vẫn nhận HTTP 200 với mã 99, không chữ ký, khoảng 0,17–0,22 giây. Chưa chứng minh nguyên nhân nằm ở IP, Request ID hay cấu hình merchant; cần phía VNPAY kiểm tra QueryDr. Không tiếp tục truy vấn lặp, không thử hoàn tiền hoặc tạo thanh toán.
+
+Thông báo chi tiết trước đó vô tình dùng class flex dành cho nhãn trong bảng, khiến hai đoạn bị chia cột. Đã tách class riêng, xếp đoạn dọc, tăng khoảng cách/độ dễ đọc. Frontend build và Docker gateway build đạt; ca Edge có lỗi 99 trên đơn PAID đạt trên desktop và mobile, không tràn ngang. Gateway local đã cập nhật; SMTP worker không được khởi động. Không đổi logic thanh toán/backend trong lượt này.
+
+Mẫu nội dung gửi hỗ trợ merchant đã thêm ở cuối [hướng dẫn thủ công](manual-cloud-setup.md#mẫu-nội-dung-gửi-hỗ-trợ-vnpay-cho-lỗi-querydr-99); chưa gửi thay người dùng.
+
+## 28/11/2026 — Chẩn đoán QueryDr trả 99 và bảo toàn thanh toán
+
+Đã đọc phản hồi thực tế của API Sandbox: HTTP 200, JSON chỉ có `vnp_ResponseCode=99`, `vnp_Message=Unexpected error`, không có chữ ký/kết quả giao dịch. Lần thử sau khi bổ sung mã giao dịch provider vẫn trả 99 (Payment trả 503 trong khoảng 0,30 giây). Chưa có bằng chứng xác định nguyên nhân nội bộ của merchant/Sandbox; không báo QueryDr đã hoạt động thành công.
+
+Đã sửa: mã chẩn đoán cho phép sẵn (`QUERY_PROVIDER_99`, timeout, HTTP, chữ ký, định dạng…), thông báo admin phân biệt lỗi truy vấn với kết quả thanh toán cũ, hiển thị giờ truy vấn, cooldown 300 giây thống nhất với Retry-After/UI. Lỗi 94 dùng 429. Các phản hồi lỗi không chữ ký không thể làm thay đổi tài chính; kết quả thành công vẫn kiểm HMAC và binding. Order giữ đủ thời gian chờ cho QueryDr. Đã build và cập nhật riêng Payment, Order, order-worker và gateway local.
+
+Kết quả kiểm thử trong lượt này:
+
+| Nhóm | Kết quả thực tế |
+|---|---|
+| Payment toàn bộ | **63 passed**, 1 cảnh báo deprecation TestClient |
+| Order đối soát + VNPAY flow | **20 passed**, 1 cảnh báo deprecation TestClient |
+| Frontend unit | **29 passed** |
+| Trình duyệt Edge | **5 passed**: pending HTTP 200, Retry-After, retry email giả, quyền admin, QueryDr 99 trên đơn PAID |
+| Frontend build / Docker build | Thành công |
+| Health qua gateway | 6/6 service `status=ok`, `database=ok` |
+
+Browser wrapper ban đầu không truy cập được Windows Temp; chạy lại với `--basetemp` riêng trong `.tools` đã đạt 1 passed, 1 skipped (direct bị bỏ qua theo thiết kế). Kiểm thử không gửi email thật.
+
+Đọc PostgreSQL trước/sau xác nhận đơn `5EC53705` vẫn PAID, payment 690.000 VND/mã 15752425 vẫn SUCCEEDED/00, số tiền và thời điểm xác nhận không đổi. Reservation COMMITTED cho 1 đơn vị sản phẩm 1, tồn khả dụng vẫn 10. Biên nhận Cart đã trừ đúng 1 sản phẩm 1, dòng sản phẩm 2 còn trong giỏ được giữ nguyên. So sánh đầy đủ dữ liệu tài chính/giỏ/kho trước-sau đều khớp. Chỉ cập nhật chẩn đoán/thời điểm truy vấn qua API; không sửa dữ liệu tài chính bằng tay.
+
+SMTP notification-worker vẫn chưa chạy, không bị khởi động trong lần cập nhật này. Những số liệu và trạng thái cấu hình ở các mục phía dưới là các lần kiểm tra trước, không thay thế kết quả mới nhất ở đây.
+
+## 28/11/2026 — Email giao dịch qua outbox và admin đối soát
+
+Code và image đã hoàn thiện; Auth, Payment, Order, worker tài chính và gateway local đã cập nhật. SMTP worker đã build và kiểm thử riêng, **chưa khởi động gửi thư thật**: bước duyệt tự động từ chối lệnh bật worker vì có thể gửi dữ liệu đơn tới email khách và yêu cầu xác nhận rõ. Các kiểm thử chỉ dùng SMTP sink loopback hoặc sender giả, không gửi Gmail và không chủ động truy vấn VNPAY merchant thật.
+
+Email được ghi cùng transaction trạng thái đơn, gồm đặt hàng, thanh toán thành công/thất bại, hủy/hết hạn, gửi hàng và giao hàng. Worker riêng dùng lease/token, SKIP LOCKED, retry/backoff tối đa 6 lượt, DEAD và Message-ID theo event. Recipient lấy qua Auth nội bộ, phải đủ điều kiện; không nhận email/nội dung tùy ý từ client. Lỗi SMTP không đổi trạng thái tiền/đơn. Không backfill lịch sử cho đơn cũ. Sau khi SMTP chấp nhận nhưng trước khi ghi SENT, crash vẫn có thể gây gửi lại; đây không phải cam kết gửi đúng một lần tuyệt đối.
+
+Admin tại `/quan-ly?tab=payments` có danh sách, lọc, phân trang, so sánh Payment/Order, QueryDr có xác thực chữ ký, cooldown Retry-After, idempotency key và audit lý do/người thực hiện. HTTP 200 với operation=PENDING vẫn được hiển thị đang chờ. Không có thao tác tự gán PAID. Nhật ký email/đưa DEAD về PENDING có ở cả chi tiết Đơn hàng và Thanh toán; chỉ admin thao tác và phải ghi lý do.
+
+| Kiểm tra | Kết quả thực tế |
+|---|---|
+| Auth pytest | **96 passed** |
+| Order pytest, gồm HTTP trực tiếp và Nginx | **172 passed** |
+| Payment pytest | **42 passed** |
+| Scripts/preflight/release pytest | **27 passed** |
+| Frontend unit | **28 passed** |
+| Browser chọn lọc | **6 passed**: 4 ca đối soát/email/quyền/cooldown mới và 2 ca quản trị/giao hàng hồi quy |
+| Email HTML | **18/18** kiểm tra layout: 6 mẫu × 320/390/768 px, không tràn ngang |
+| SMTP tích hợp | Đặt → thanh toán → gửi → giao tạo 4 thư; worker chạy lại không gửi thêm trong cả HTTP trực tiếp và qua Nginx |
+| PostgreSQL riêng | Giữ đơn legacy qua migration; 5 sender chỉ claim/gửi giả 1 lần; lease hết hạn được phục hồi; 5 admin request trùng chỉ query giả 1 lần và ghi 1 audit |
+| Worker startup | Container riêng network=none, email disabled: heartbeat và SIGTERM shutdown đều qua |
+| Stack local | Sáu health/data/private-route/request ID, bảy metrics job và Grafana đều qua |
+
+Đã sao lưu pg_dump Order/Payment/Auth vào `.tools/notifications-backup-*` trước migration. `0007_notifications_reconcile` chỉ thêm outbox, bảng thao tác đối soát và note nullable cho audit. Sau nâng cấp giữ đủ **7 đơn, 7 payment và 6 tài khoản cũ**; DB `notification_check_<uuid>` đã dọn. Không có email đang chờ tại lần kiểm tra sau migration. Worker thật vẫn chưa chạy, nên stack thực tế có 17 container; khi bật thêm worker sẽ có 18 (không có Mailpit).
+
+Đã sửa thụt lề sai của `compose.cloud.yml` từ bản cập nhật trước và kiểm tra Compose local/cloud parse thành công khi cung cấp DOMAIN/ACME_EMAIL mẫu. Đã tích hợp worker vào resources, release image/dừng writers, preflight và CI; chưa triển khai VM. CI/lab vẫn tắt email thật. Cảnh báo deprecation FastAPI/httpx và Alembic có sẵn không làm test thất bại.
+
+Các vị trí/lệnh/tham số cần chỉnh và cách tự xác minh nằm ở [Order README](../backend/services/order/README.md#email-giao-dịch-và-hàng-đợi-bền-vững) và cuối [manual-cloud-setup](manual-cloud-setup.md). `.env` đã có queue flag và STORE_PUBLIC_URL; dùng lại SMTP đang hoạt động. Mẫu xem trước với dữ liệu giả ở `.tools/email-previews/order_*.html`, không đưa vào Git. Khi người vận hành đồng ý bật gửi thật, mới start notification-worker và xác minh bằng một đơn Sandbox mới cùng Inbox/Spam.
+
+## 28/11/2026 — Tích hợp VNPAY Sandbox và thanh toán tự động
+
+Đã cập nhật Docker local: Payment, Order, order-worker và gateway. Storefront dùng VNPAY Sandbox, không còn chọn kết quả thủ công trong luồng mặc định. Mock giữ riêng cho CI/lab development. Chưa phát hành VM và chưa có merchant/IPN công khai để thực hiện giao dịch qua cổng VNPAY bên ngoài.
+
+Payment tạo phiên bền vững với giá từ đơn, URL ký HMAC-SHA512, thời gian GMT+7 và số tiền Decimal nhân 100. IPN xác thực chữ ký/merchant/số tiền/mã giao dịch, chống query ký trùng và giao dịch provider dùng cho hai đơn. Ledger terminal không bị ghi đè bởi kết quả mâu thuẫn. Return URL chỉ hiển thị trạng thái backend theo chủ đơn. Worker xử lý xác nhận hoặc trả kho, trừ giỏ theo snapshot; timeout không tự coi là thất bại. Hết hạn link dùng QueryDr có xác thực chữ ký để đối soát; kết quả chưa chắc chắn tiếp tục giữ trạng thái chờ. Thời điểm provider thanh toán được dùng cho báo cáo doanh thu khi có; dữ liệu thiếu thời gian được đánh dấu ước tính.
+
+Kết quả thực tế:
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Payment pytest | **38 passed** |
+| Order pytest, gồm HTTP trực tiếp và Nginx | **148 passed** |
+| Gateway pytest | **61 passed** |
+| Frontend unit | **25 passed** |
+| Browser chọn lọc | **4 passed**: 2 luồng mock hồi quy và 2 luồng UI VNPAY |
+| Preflight cloud | **6 passed** |
+| Email MIME/SMTP sink hồi quy | **14 passed** |
+| PostgreSQL riêng cho test | Migration giữ ledger cũ; 5 tạo phiên đồng thời → 1 phiên; 5 IPN đồng thời → 1 ledger mới |
+| Stack sau cập nhật | Sáu health/data sản phẩm/private route/request ID, bảy metrics job và Grafana đều qua |
+
+HTTP integration chạy sáu service thật và database SQLite riêng, giả lập provider bằng chữ ký test; đối chiếu Order/Payment/reservation/stock/cart trực tiếp. Worker tự chốt đơn dù không có browser return; thông báo lặp không trừ thêm kho/giỏ, hàng thêm sau checkout được giữ. PostgreSQL test tạo và xóa riêng DB `vnpay_check_<uuid>`, không gọi provider bên ngoài và không đổi dữ liệu live.
+
+Trước migration đã lưu pg_dump riêng Payment/Order trong `.tools/vnpay-backup-*` (không vào Git). Migration `0002_vnpay_sessions` chỉ thêm bảng phiên. Sau cập nhật, **5 đơn và 5 payment cũ vẫn còn nguyên**, không có phiên test trong DB live; DB PostgreSQL tạm đã được xóa. UI desktop/mobile đã xem bằng Edge, không tràn ngang. Các warning deprecation FastAPI/httpx và cấu hình Alembic cũ không làm test thất bại.
+
+`GET /payments/config` hiện trả `provider=vnpay_sandbox`, `configured=false`, `test_mode=true`: còn cần đăng ký merchant, điền `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` trong `.env` và cấu hình public HTTPS IPN. Các vị trí/giá trị/lệnh Docker/thẻ test/SQL tự kiểm tra có tại [Payment Service](../backend/services/payment/README.md#cấu-hình-vnpay-thủ-công) và cuối [hướng dẫn cấu hình thủ công](manual-cloud-setup.md). Chỉ xác nhận giao dịch Sandbox bên ngoài sau khi nhận IPN hợp lệ và đối chiếu dữ liệu; kiểm thử nội bộ không thay thế bước này.
+
+## 28/11/2026 — Gỡ Mailpit local và định dạng email Mộc
+
+Người dùng xác nhận đã nhận được mã qua Gmail. Đã dừng và xóa riêng container `ecommerce-microservices-mailpit-1` sau khi đối chiếu nhãn project/service và xác nhận Auth dùng Gmail; container không có volume. Không xóa image hoặc dữ liệu ứng dụng. Cổng 8025 đã đóng. `compose.mail.yml` vẫn là tùy chọn kiểm thử không gửi thư thật và dùng trong CI; các lệnh khởi động thông thường đã bỏ overlay này.
+
+Email mới có HTML cùng văn bản thuần, tên Mộc, mã 6 chữ số rõ ràng, thời hạn 10 phút, lưu ý dùng một lần và nội dung riêng cho xác thực email, đặt lại mật khẩu, đổi số điện thoại qua email. Không gửi SMS. Bố cục nằm tại `backend/services/auth/app/templates/email_code.html`; nội dung tại `app/email_templates.py` cùng service. SMTP không thay đổi, mật khẩu không được in hoặc đưa vào Git.
+
+Kết quả thực tế:
+
+- Toàn bộ Auth: **92 passed**, gồm 13 test mới cho MIME/UTF-8, số 0 đầu mã, ba mục đích, escape HTML, TLS/SSL, SMTP lỗi và mã không hợp lệ. Chỉ dùng SMTP giả trong test. Sau chỉnh CSS, chạy lại 13 test mới: đều qua.
+- Kiểm tra bố cục ba mẫu ở độ rộng 320/390/768 px: **9/9 qua**, không tràn ngang. Preview dùng email/mã giả trong `.tools/email-previews/` (không đưa vào Git).
+- Docker build và cập nhật riêng Auth local thành công; template có trong image. Gmail STARTTLS, đăng nhập và NOOP trả 250. Probe không gửi email thật.
+- Stack local còn **17 container đang chạy**: 16 Docker healthcheck healthy; Alertmanager không khai báo Docker healthcheck, endpoint `/-/ready` trả `OK`. Sáu health API, dữ liệu sản phẩm, request ID, chặn route nội bộ, bảy metric job và Grafana đều qua `scripts/check-stack.py --monitoring`.
+
+Tự xác minh: mở http://localhost:8080, yêu cầu mã mới khi hết thời gian chờ, xem Inbox/Spam, đối chiếu tiêu đề đúng thao tác và thử mã nhận được trong ứng dụng. Chỉ email mới dùng giao diện mới; email cũ giữ nguyên. Bản này đã cập nhật ở Docker local, chưa phát hành lên VM. Xem [hướng dẫn Auth](../backend/services/auth/README.md) để sửa nội dung và cập nhật container.
+
+## 28/11/2026 — Bật Gmail SMTP cho local và kiểm tra Ubuntu
+
+Người dùng đã điền SMTP riêng trên Windows và Ubuntu. Đã cập nhật riêng Auth local bằng `compose.yml`, `compose.resources.yml`, `compose.monitoring.yml`, bỏ override Mailpit. Gmail STARTTLS, xác thực và NOOP trả 250 đều thành công từ container Auth local và từ Ubuntu. Không có mật khẩu hoặc mã xác nhận được in vào log, không sao chép credential giữa hai môi trường. Kiểm tra không gửi email thật; cần người dùng yêu cầu mã và dùng mã nhận được để xác minh giao nhận đầy đủ.
+
+Auth local trả delivery_mode=email; gateway/Auth healthy. Tài khoản trong ca hỗ trợ vẫn chưa xác thực, được giữ nguyên trạng thái; kiểm tra cuối không bị cooldown hoặc giới hạn giờ. Không đặt cờ verified bằng tay và không bỏ rate limit.
+
+Bản sửa giao diện email có nhãn hộp thư thử nghiệm khi dùng Mailpit, liên kết mở hộp thư và đếm ngược gửi lại, giữ thời gian chờ khi đóng/mở. Server trả Retry-After theo thời gian còn lại; SMTP lỗi trả 503 và vô hiệu mã chưa gửi. Kiểm thử liên quan: 79 Auth, 20 frontend unit, 6 kịch bản browser email/reset/đổi số đều qua.
+
+Ubuntu giữ `.env` riêng quyền 0600. SMTP trên VM đã đăng nhập thành công; checkout hiện vẫn ở `2eca72f745342a6e84052df35d216674375e6d05` và chưa có container ứng dụng chạy. Kết quả này xác nhận cấu hình SMTP trên VM, chưa phải phát hành website public. Khi chạy lại local với Gmail, dùng lệnh tại mục 3.1.1 của [hướng dẫn cấu hình](manual-cloud-setup.md); `compose.mail.yml` chuyển Auth về Mailpit.
+
+
+## 28/11/2026 — Bỏ SMS, đổi số qua email
+
+Đã thực hiện trong mã nguồn và Docker local. Số đầu tiên lưu trực tiếp; số đã lưu không thể xóa. Đổi số cần mã email của chính tài khoản; số cũ giữ nguyên nếu mã sai, hết hạn, SMTP lỗi hoặc số mới bị trùng. Giữ chuẩn hóa +84 và unique index. Đã xóa adapter/giao diện/cấu hình/ba API SMS; API và thao tác mới tại [hướng dẫn đổi số](cart-and-phone-verification.md).
+
+Auth lên `0006_phone_change_email`; số hiện có, ID/email tài khoản, phiên và dữ liệu nghiệp vụ được giữ. Bảng mã SMS/dấu xác nhận SMS được thay bằng challenge email chỉ lưu HMAC. Đã backup 6 PostgreSQL và ảnh tại `backups/before-phone-email-20261128`, phục hồi thử vào DB tạm thành công; đối chiếu toàn bộ số bản ghi nghiệp vụ với backup và danh sách tài khoản/số trước–sau đều khớp. Gateway và 6 API healthy, worker healthy; ba đường dẫn SMS cũ trả 404.
+
+Kết quả thực chạy:
+
+| Bộ kiểm tra | Kết quả |
+|---|---|
+| Security / Auth / Product / Cart / Payment / Review | 25 / 74 / 33 / 17 / 17 / 40 passed |
+| Order | 127 passed trong bộ đầy đủ; sau bổ sung 3 trường hợp HTTP 200 sai dữ liệu, chạy lại toàn bộ 13 test cart sync đều passed (130 trường hợp Order tổng cộng) |
+| Gateway / scripts | 61 / 24 passed ở lần kiểm tra cuối |
+| Frontend unit / build | 8 passed / build thành công |
+| Playwright qua Nginx và 6 service | 22 passed; pytest wrapper 1 passed, 1 skipped do biến thể không dùng gateway |
+| PostgreSQL riêng | Tranh chấp số lần đầu/đổi số, email code dùng đồng thời chỉ thành công một lần, giữ số cũ khi lỗi, hồ sơ và reset mật khẩu: passed; các DB tạm đã dọn |
+| Backup và migration | Khôi phục 6 DB/ảnh, kiểm tra số bản ghi và giữ nguyên phone: passed |
+
+Log local tại `.tools/phone-email-*.log` (không đưa Git). Cảnh báo deprecation Starlette/httpx và Alembic vẫn có, không làm test thất bại. Browser và kiểm tra SMTP trong E2E dùng mailbox tạm, chưa gửi email đổi số tới người thật. Local mở Mailpit ở http://localhost:8025 để đọc mã. `.env` local đã bỏ các khóa SMS; cấu hình SMTP/secret khác được giữ.
+
+Bản cập nhật này chưa được phát hành lên VM. Trước khi dùng trên cloud, đưa mã đã kiểm thử lên develop rồi cập nhật checkout/image trên VM theo [hướng dẫn triển khai](manual-cloud-setup.md); giữ SMTP_PASSWORD đã nhập, không cần Twilio. Các ghi chép SMS và trạng thái cloud ở những lần trước bên dưới là lịch sử.
+
+
+> Cập nhật 28/11/2026: đã thay xác minh SMS bằng đổi số qua email theo yêu cầu mới. Số đầu tiên lưu trực tiếp, số đã lưu không thể xóa; không còn cần Twilio. Các mục kiểm thử SMS ở các lần triển khai cũ bên dưới là lịch sử, không còn là yêu cầu hiện tại. Xem [hướng dẫn hiện hành](cart-and-phone-verification.md).
+
+
 ## Chuẩn bị VM ngày 28/11/2026
 
 Đã kết nối SSH bằng host key được lưu và kiểm tra StrictHostKeyChecking. Lỗi mạng được xác định ở rule SSH cho phép IPv6 trong khi client dùng Public IPv4; lỗi OpenSSH tiếp theo được xử lý bằng cách tắt quyền kế thừa và chỉ giữ quyền đọc key cho chủ sở hữu trên đúng file `.pem` Windows. Key và backup metadata quyền nằm ngoài phần mã nguồn được commit.
@@ -17,7 +213,7 @@ Lượt CI sau khi tách collection đã chạy đến Nginx và phát hiện b�
 
 Hostname DuckDNS đã được kiểm tra trỏ đúng Public IPv4 của VM, DOMAIN và email ACME đã ghi trong `.env` riêng. Người dùng chọn email/SMS thật. Đã chuẩn bị Gmail SMTP STARTTLS và Twilio mode trên VM. Kết nối STARTTLS tới Gmail thành công; HTTPS Twilio trả 401 khi chưa gửi credentials, xác nhận đường mạng/TLS tới API nhưng chưa xác minh tài khoản hoặc giao nhận SMS. Không có email/SMS nào được gửi trong các kiểm tra kết nối này.
 
-Để hoàn tất triển khai công khai còn cần Google App Password cho SMTP, Account SID/Auth Token/Verify Service SID của Twilio, và Authorized JavaScript origin cho hostname thật. Các vị trí/cách nhập được mô tả ở mục 3.1–3.3 trong [hướng dẫn thủ công](manual-cloud-setup.md). `.env` cloud nằm trên VM, tách với `.env` trên Windows.
+SMTP trên VM đã được xác thực đăng nhập qua STARTTLS; chưa gửi thư thật từ ứng dụng. Để hoàn tất triển khai công khai còn cần Authorized JavaScript origin cho hostname thật và phát hành bản ứng dụng mới. Không cần cấu hình SMS. Các vị trí/cách nhập được mô tả ở mục 3.1–3.3 trong [hướng dẫn thủ công](manual-cloud-setup.md). `.env` cloud nằm trên VM, tách với `.env` trên Windows.
 
 ## Kết quả bổ sung ngày 27/11/2026
 

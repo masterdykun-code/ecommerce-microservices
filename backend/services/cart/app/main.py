@@ -11,7 +11,9 @@ app = FastAPI(
 app.include_router(router)
 
 from app.completion import router as completion_router
+
 app.include_router(completion_router)
 
 from commerce_security.observability import instrument
+
 instrument(app, "cart")

@@ -30,7 +30,11 @@ def get_cart(
     return {"customer_id": customer_id, "items": items}
 
 
-@router.get("/internal/carts/{customer_id}", response_model=InternalCartRead, dependencies=[Depends(require_internal_token)])
+@router.get(
+    "/internal/carts/{customer_id}",
+    response_model=InternalCartRead,
+    dependencies=[Depends(require_internal_token)],
+)
 def get_internal_cart(customer_id: UUID, session: Session = Depends(get_session)) -> dict:
     """Order supplies the customer ID it already verified from its bearer token."""
     return get_cart(customer_id=customer_id, session=session)

@@ -17,7 +17,8 @@ class CatalogClient:
         try:
             response = httpx.get(
                 f"{self.base_url}/products/{product_id}",
-                timeout=self.timeout_seconds, headers=request_headers(),
+                timeout=self.timeout_seconds,
+                headers=request_headers(),
             )
         except (httpx.TimeoutException, httpx.RequestError) as exc:
             raise HTTPException(
@@ -50,6 +51,8 @@ class CatalogClient:
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Product catalog returned a mismatched product",
             )
+        if not product.is_active:
+            raise HTTPException(409, "Sản phẩm đã ngừng bán.")
         return product
 
 

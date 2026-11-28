@@ -13,7 +13,7 @@ docker compose exec gateway nginx -t
 Invoke-RestMethod http://localhost:8080/health
 ```
 
-Compose mặc định chỉ publish gateway trên `127.0.0.1:8080`; các service và PostgreSQL không publish cổng. Có 13 container: 6 API, 6 database và gateway. Admin vẫn được tạo bằng `docker compose exec auth-service python -m app.create_admin --email admin@example.com`.
+Compose mặc định chỉ publish gateway trên `127.0.0.1:8080`; các service và PostgreSQL không publish cổng. Compose cơ bản có 15 container: 6 API, 6 database, gateway và 2 worker. Overlay monitoring thêm Prometheus, Grafana và Alertmanager. Admin vẫn được tạo bằng `docker compose exec auth-service python -m app.create_admin --email admin@example.com`.
 
 | Đường dẫn công khai | Backend | Swagger | Health của service |
 |---|---|---|---|
@@ -53,7 +53,7 @@ Log gồm request ID, method, URI không có query, status, thời gian và back
 
 ## Phục vụ frontend
 
-Dockerfile dùng context gốc, build `frontend/` bằng Node rồi copy `dist` vào image Nginx. Không cần Node runtime hoặc container frontend riêng khi chạy. Các route `/`, `/san-pham/...`, `/don-hang`, `/quan-ly` trả HTML để hỗ trợ reload URL; `/assets/` phục vụ bundle có hash và cache immutable, `/images/` phục vụ ảnh cục bộ. MIME type được lấy từ Nginx. Route ngoài danh sách public vẫn `404`, không dùng SPA fallback cho toàn bộ API hoặc `/internal/*`.
+Dockerfile dùng context gốc, build `frontend/` bằng Node rồi copy `dist` vào image Nginx. Không cần Node runtime hoặc container frontend riêng khi chạy. Các route `/`, `/san-pham`, `/san-pham/...`, `/don-hang`, `/tai-khoan`, `/quan-ly`, `/ve-moc`, `/lien-he` trả HTML để hỗ trợ reload URL; `/assets/` phục vụ bundle có hash và cache immutable, `/images/` phục vụ ảnh cục bộ. MIME type được lấy từ Nginx. Route ngoài danh sách public vẫn `404`, không dùng SPA fallback cho toàn bộ API hoặc `/internal/*`.
 
 Phát triển với Vite bằng `cd frontend; npm ci; npm run dev`; proxy API mặc định về gateway 8080. Chi tiết tại [frontend](../frontend/README.md). Kiểm thử static serving native cần `npm run build` trong `frontend` trước khi chạy pytest; nếu chưa build, riêng test static sẽ skip.
 

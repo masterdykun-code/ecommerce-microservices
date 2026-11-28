@@ -6,3 +6,5 @@
 -r services/order/requirements-dev.txt
 -r services/payment/requirements-dev.txt
 -r services/review/requirements-dev.txt
+
+ruff==0.14.7

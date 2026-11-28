@@ -1,0 +1,78 @@
+.vnpay-method {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line, #dedfd4);
+  background: #f5f6ef;
+}
+.vnpay-method-icon {
+  display: grid;
+  place-items: center;
+  color: #46543e;
+}
+.vnpay-method strong {
+  font-size: 17px;
+  letter-spacing: 0.04em;
+}
+.vnpay-method p {
+  margin: 5px 0 0;
+  color: #737b6e;
+  font-size: 12px;
+}
+.vnpay-sandbox {
+  margin-left: auto;
+  padding: 5px 8px;
+  background: #e6eadc;
+  color: #46543e;
+  font-size: 11px;
+}
+.vnpay-test-note {
+  color: #737b6e;
+  font-size: 13px;
+  line-height: 1.75;
+  margin: 14px 0 24px;
+}
+.vnpay-check {
+  margin-top: 12px;
+}
+.vnpay-security {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #737b6e;
+  font-size: 12px;
+  margin: 18px 0 0;
+}
+.payment-return-page {
+  padding-top: 38px;
+  padding-bottom: 72px;
+  min-height: 65vh;
+}
+.payment-return-card {
+  max-width: 640px;
+  margin: 28px auto 0;
+  padding: 38px;
+  border: 1px solid var(--line, #dedfd4);
+  background: #fffefa;
+}
+.payment-return-card > h1 {
+  font-size: clamp(28px, 4vw, 38px);
+  margin: 12px 0 28px;
+}
+.payment-return-card .payment-result h2 {
+  font-size: 24px;
+}
+@media (max-width: 600px) {
+  .payment-return-card {
+    padding: 24px 18px;
+  }
+  .vnpay-method {
+    padding: 14px 12px;
+    gap: 10px;
+  }
+  .vnpay-method p {
+    font-size: 11px;
+  }
+}

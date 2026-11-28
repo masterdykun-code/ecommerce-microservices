@@ -27,6 +27,9 @@ services:
   order-worker:
     image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/order:${RELEASE_TAG:?Set RELEASE_TAG}
     build: !reset null
+  notification-worker:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/order:${RELEASE_TAG:?Set RELEASE_TAG}
+    build: !reset null
   gateway:
     image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/gateway:${RELEASE_TAG:?Set RELEASE_TAG}
     build: !reset null

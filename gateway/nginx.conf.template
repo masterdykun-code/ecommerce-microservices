@@ -122,8 +122,12 @@ server {
     }
     # Only storefront routes receive the SPA. Unknown API/internal paths remain 404.
     location = /index.html { add_header Cache-Control "no-cache"; }
+    location = /san-pham { try_files /index.html =404; }
+    location = /ve-moc { try_files /index.html =404; }
+    location = /lien-he { try_files /index.html =404; }
     location = /tai-khoan { try_files /index.html =404; }
     location = /don-hang { try_files /index.html =404; }
+    location = /thanh-toan/ket-qua { try_files /index.html =404; }
     location = /quan-ly { try_files /index.html =404; }
     location ^~ /san-pham/ { try_files /index.html =404; }
     location ^~ /assets/ {
@@ -156,7 +160,7 @@ server {
         limit_req zone=auth_per_ip burst=10 nodelay;
         proxy_pass http://auth_backend/auth/login;
     }
-    location ~ ^/auth/(email/(request-code|verify)|password/(request-code|verify-code|reset)|google/link|phone/(request-code|verify|test-message)|logout(-all)?)$ {
+    location ~ ^/auth/(email/(request-code|verify)|password/(request-code|verify-code|reset)|google/link|phone/change/(request-code|confirm)|logout(-all)?)$ {
         limit_req zone=auth_per_ip burst=10 nodelay;
         proxy_pass http://auth_backend;
     }

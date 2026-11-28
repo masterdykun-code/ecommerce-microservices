@@ -1,11 +1,17 @@
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 
-from app.models import PhoneChallenge, User
-from app import sms
+from app import mail
+from app.models import AuthAudit, PhoneChangeChallenge, User
+
+OLD = '+84901234567'
+NEW = '+84912345678'
+REQUEST = '/auth/phone/change/request-code'
+CONFIRM = '/auth/phone/change/confirm'
 
 
 @pytest.fixture
@@ -15,201 +21,207 @@ def account(client, credentials):
     return user, {'Authorization': 'Bearer '+token}
 
 
-def request_code(client, headers, phone='0901234567'):
-    response=client.post('/auth/phone/request-code',headers=headers,json={'phone':phone})
-    assert response.status_code==202, response.text
-    assert 'code' not in response.json()
-    message=client.get('/auth/phone/test-message',headers=headers)
-    assert message.status_code==200 and message.headers['cache-control']=='no-store'
-    return {**response.json(),'code':message.json()['code']}
+@pytest.fixture
+def delivery(monkeypatch):
+    messages = []
+    monkeypatch.setattr(mail, 'send_code', lambda email, code, purpose: messages.append((email, code, purpose)))
+    return messages
 
 
-def verify(client, headers, challenge, **overrides):
-    payload={key:challenge[key] for key in ('phone','challenge_id','code')}
-    return client.post('/auth/phone/verify',headers=headers,json={**payload,**overrides})
+def first_phone(client, headers, number=OLD):
+    result = client.patch('/auth/me', headers=headers, json={'phone':number})
+    assert result.status_code == 200, result.text
+    return result.json()
 
 
-def test_local_otp_persists_verified_canonical_phone_and_rejects_replay(client, account, session_factory):
-    user,headers=account
-    sent=request_code(client,headers)
-    assert sent['phone']=='+84901234567' and sent['delivery_mode']=='local'
-    assert not client.get('/auth/me',headers=headers).json()['is_phone_verified']
+def challenge(client, account, delivery, number=NEW):
+    _, headers = account
+    first_phone(client, headers)
+    result = client.post(REQUEST, headers=headers, json={'phone':number})
+    assert result.status_code == 202, result.text
+    assert result.headers['cache-control'] == 'no-store'
+    sent = result.json()
+    assert 'code' not in sent and 'delivery_mode' not in sent
+    return {'phone':number, 'challenge_id':sent['challenge_id'], 'code':delivery[-1][1]}
+
+
+def test_first_phone_saves_without_email_and_persists_normalized(client, account, delivery, session_factory):
+    user, headers = account
+    saved = first_phone(client, headers, '090 123 4567')
+    assert saved['phone'] == OLD and 'is_phone_verified' not in saved
+    assert delivery == []
     with session_factory() as db:
-        row=db.get(PhoneChallenge,UUID(user['id']))
-        assert row.code_hash!=sent['code'] and len(row.code_hash)==64
-        assert db.get(User,UUID(user['id'])).phone is None
-    result=verify(client,headers,sent)
-    assert result.status_code==200 and result.json()['is_phone_verified'] is True
-    assert result.json()['phone']==sent['phone'] and result.json()['phone_verification_method']=='local'
-    assert verify(client,headers,sent).status_code==400
-    assert client.get('/auth/phone/test-message',headers=headers).status_code==404
-    assert client.post('/auth/phone/request-code',headers=headers,json={'phone':sent['phone']}).status_code==409
+        assert db.get(User, UUID(user['id'])).phone == OLD
+        assert db.scalar(select(PhoneChangeChallenge)) is None
+    assert client.patch('/auth/me', headers=headers, json={'phone':'0901234567','city':'Ha Noi'}).status_code == 200
+
+
+@pytest.mark.parametrize('value', [None, '', '  '])
+def test_existing_phone_cannot_be_deleted_and_profile_change_is_atomic(value, client, account, session_factory):
+    user, headers = account
+    first_phone(client, headers)
+    response = client.patch('/auth/me', headers=headers, json={'phone':value,'full_name':'Should not persist'})
+    assert response.status_code == 409
     with session_factory() as db:
-        assert db.get(User,UUID(user['id'])).phone_verified_at is not None
-        assert db.get(PhoneChallenge,UUID(user['id'])).test_code is None
+        stored = db.get(User, UUID(user['id']))
+        assert stored.phone == OLD and stored.full_name is None
 
 
-def test_otp_is_bound_to_owner_phone_and_challenge(client, credentials, account):
-    _,headers=account
-    sent=request_code(client,headers)
-    other={**credentials,'email':'other-phone@example.com'}
-    client.post('/auth/register',json=other)
-    other_headers={'Authorization':'Bearer '+client.post('/auth/login',json=other).json()['access_token']}
-    assert client.get('/auth/phone/test-message',headers=other_headers).status_code==404
-    assert verify(client,other_headers,sent).status_code==400
-    assert verify(client,headers,sent,phone='0912345678').status_code==400
-    assert client.post('/auth/phone/request-code',json={'phone':'0901234567'}).status_code==401
-    assert client.get('/auth/phone/test-message').status_code==401
-    assert verify(client,headers,sent).status_code==200
+def test_cannot_replace_phone_by_profile_patch_or_send_code_for_initial_number(client, account, delivery):
+    _, headers = account
+    assert client.post(REQUEST, headers=headers, json={'phone':NEW}).status_code == 409
+    assert delivery == []
+    first_phone(client, headers)
+    assert client.patch('/auth/me', headers=headers, json={'phone':NEW}).status_code == 409
+    assert client.get('/auth/me', headers=headers).json()['phone'] == OLD
 
 
-def test_attempt_limit_and_resend_cooldown(client, account, session_factory):
-    user,headers=account;sent=request_code(client,headers)
-    assert client.post('/auth/phone/request-code',headers=headers,json={'phone':'0912345678'}).status_code==429
-    wrong='000000' if sent['code']!='000000' else '999999'
-    for _ in range(5):assert verify(client,headers,sent,code=wrong).status_code==400
-    assert verify(client,headers,sent).status_code==400
+def test_email_change_preserves_old_phone_until_confirm_and_consumes_code_once(client, account, delivery, session_factory):
+    user, headers = account
+    proof = challenge(client, account, delivery)
+    assert delivery[-1][0] == user['email'] and delivery[-1][2] == 'phone_change'
+    assert client.get('/auth/me', headers=headers).json()['phone'] == OLD
     with session_factory() as db:
-        row=db.get(PhoneChallenge,UUID(user['id']))
-        assert row.attempts==5 and row.code_hash is None and row.test_code is None
-    assert not client.get('/auth/me',headers=headers).json()['is_phone_verified']
-
-
-def test_expired_or_superseded_code_cannot_verify(client, account, session_factory):
-    user,headers=account;sent=request_code(client,headers)
+        record = db.get(PhoneChangeChallenge, UUID(user['id']))
+        assert record.code_hash != proof['code'] and len(record.code_hash) == 64
+        assert record.previous_phone == OLD and record.email == user['email']
+    result = client.post(CONFIRM, headers=headers, json=proof)
+    assert result.status_code == 200 and result.json()['phone'] == NEW
+    assert result.headers['cache-control'] == 'no-store'
+    assert client.post(CONFIRM, headers=headers, json=proof).status_code == 400
     with session_factory() as db:
-        row=db.get(PhoneChallenge,UUID(user['id']))
-        row.expires_at=datetime.now(timezone.utc)-timedelta(seconds=1)
-        row.requested_at=datetime.now(timezone.utc)-timedelta(minutes=2);db.commit()
-    assert verify(client,headers,sent).status_code==400
-    replacement=request_code(client,headers,'0912345678')
-    assert verify(client,headers,sent).status_code==400
-    assert verify(client,headers,replacement).status_code==200
+        assert db.get(User, UUID(user['id'])).phone == NEW
+        assert db.get(PhoneChangeChallenge, UUID(user['id'])).code_hash is None
+        assert len(list(db.scalars(select(AuthAudit).where(AuthAudit.event == 'PHONE_CHANGED')))) == 1
 
 
-def test_profile_cannot_bypass_verification_and_clear_removes_proof(client, account):
-    _,headers=account
-    assert client.patch('/auth/me',headers=headers,json={'phone':'0901234567'}).status_code==409
-    sent=request_code(client,headers);assert verify(client,headers,sent).status_code==200
-    assert client.patch('/auth/me',headers=headers,json={'phone':'0912345678'}).status_code==409
-    assert client.patch('/auth/me',headers=headers,json={'phone':'0901234567'}).status_code==200
-    cleared=client.patch('/auth/me',headers=headers,json={'phone':None}).json()
-    assert cleared['phone'] is None and cleared['phone_verified_at'] is None and not cleared['is_phone_verified']
-
-
-def test_internal_eligibility_and_production_reject_local_proof(client, account, monkeypatch):
-    user,headers=account;sent=request_code(client,headers);verify(client,headers,sent)
-    params={'customer_id':user['id'],'phone':'0901234567'}
-    internal={'X-Internal-Token':'test-internal-token'}
-    assert client.get('/internal/auth/phone-eligibility',params=params).status_code==401
-    assert client.get('/internal/auth/phone-eligibility',headers=internal,params=params).json()['verified'] is True
-    assert client.get('/internal/auth/phone-eligibility',headers=internal,params={**params,'phone':'0912345678'}).json()['verified'] is False
-    monkeypatch.setenv('APP_ENV','production')
-    assert not client.get('/auth/me',headers=headers).json()['is_phone_verified']
-    assert not client.get('/internal/auth/phone-eligibility',headers=internal,params=params).json()['verified']
-    assert client.get('/auth/phone/test-message',headers=headers).status_code==404
-    assert client.post('/auth/phone/request-code',headers=headers,json={'phone':'0912345678'}).status_code==503
-
-
-@pytest.mark.parametrize('status,phone,reference,expected',[
-    ('pending','+84901234567','VE'+'a'*32,False),
-    ('approved','+84901234567','VE'+'a'*32,True),
-    ('approved','+84912345678','VE'+'a'*32,False),
-    ('approved','+84901234567','VE'+'b'*32,False),
-])
-def test_provider_http_200_requires_approved_matching_identity(monkeypatch,status,phone,reference,expected):
-    monkeypatch.setattr(sms,'call',lambda resource,data:{'status':status,'to':phone,'sid':reference})
-    assert sms.check('+84901234567','VE'+'a'*32,'123456') is expected
-
-
-@pytest.mark.parametrize('body',[{'phone':None},{'phone':123456789},{'phone':'not-a-number'},{'phone':True}])
-def test_phone_input_validation(body,client,account):
-    _,headers=account
-    assert client.post('/auth/phone/request-code',headers=headers,json=body).status_code==422
-
-
-def test_sms_hourly_limit_persists_across_challenges(client,account,session_factory):
-    user,headers=account;request_code(client,headers)
+def test_five_wrong_codes_lock_challenge_and_never_change_phone(client, account, delivery, session_factory):
+    user, headers = account
+    proof = challenge(client, account, delivery)
+    wrong = {**proof,'code':'000000' if proof['code'] != '000000' else '999999'}
+    for _ in range(5):
+        assert client.post(CONFIRM, headers=headers, json=wrong).status_code == 400
+    assert client.post(CONFIRM, headers=headers, json=proof).status_code == 400
     with session_factory() as db:
-        record=db.get(PhoneChallenge,UUID(user['id']))
-        record.requested_at=datetime.now(timezone.utc)-timedelta(minutes=2)
-        record.sent_count=6;db.commit()
-    assert client.post('/auth/phone/request-code',headers=headers,json={'phone':'0912345678'}).status_code==429
+        assert db.get(User, UUID(user['id'])).phone == OLD
+        assert db.get(PhoneChangeChallenge, UUID(user['id'])).attempts == 5
 
 
-def test_provider_rejects_nonobject_http_200_without_verifying(monkeypatch):
-    from fastapi import HTTPException
-    monkeypatch.setattr(sms,'settings',lambda:('AC'+'a'*32,'test-only-token','VA'+'a'*32))
-    class Reply:
-        status_code=200
-        def json(self):return []
-    monkeypatch.setattr(sms.requests,'post',lambda *args,**kwargs:Reply())
-    with pytest.raises(HTTPException) as error:sms.check('+84901234567','VE'+'a'*32,'123456')
-    assert error.value.status_code==502
-
-
-def another_account(client, credentials):
-    details={**credentials,'email':'second-phone@example.com'}
-    user=client.post('/auth/register',json=details).json()
-    token=client.post('/auth/login',json=details).json()['access_token']
-    return user,{'Authorization':'Bearer '+token}
-
-
-@pytest.mark.parametrize('phone',['0901234567','+84901234567','+84 901 234 567','0084901234567'])
-def test_phone_already_owned_is_rejected_before_creating_challenge(phone,client,credentials,account,session_factory):
-    _,owner_headers=account
-    sent=request_code(client,owner_headers);assert verify(client,owner_headers,sent).status_code==200
-    other,headers=another_account(client,credentials)
-    result=client.post('/auth/phone/request-code',headers=headers,json={'phone':phone})
-    assert result.status_code==409 and 'tài khoản khác' in result.json()['detail']
-    assert client.get('/auth/me',headers=headers).json()['phone'] is None
-    with session_factory() as db:assert db.get(PhoneChallenge,UUID(other['id'])) is None
-
-
-def test_claimed_after_code_was_sent_cannot_be_taken_on_verify(client,credentials,account,session_factory):
-    _,first_headers=account
-    other,other_headers=another_account(client,credentials)
-    first=request_code(client,first_headers)
-    second=request_code(client,other_headers)
-    assert verify(client,first_headers,first).status_code==200
-    result=verify(client,other_headers,second)
-    assert result.status_code==409
+@pytest.mark.parametrize('cause', ['expired','email-changed','old-phone-changed','wrong-target','wrong-challenge'])
+def test_email_proof_is_bound_to_account_email_previous_number_target_and_challenge(cause, client, account, delivery, session_factory):
+    user, headers = account
+    proof = challenge(client, account, delivery)
     with session_factory() as db:
-        assert db.get(User,UUID(other['id'])).phone is None
-        assert db.get(PhoneChallenge,UUID(other['id'])).code_hash is not None
+        record = db.get(PhoneChangeChallenge, UUID(user['id']))
+        stored = db.get(User, UUID(user['id']))
+        if cause == 'expired': record.expires_at = datetime.now(timezone.utc)-timedelta(seconds=1)
+        if cause == 'email-changed': record.email = 'different@example.com'
+        if cause == 'old-phone-changed': record.previous_phone = '+84922222222'
+        db.commit()
+    if cause == 'wrong-target': proof['phone'] = '+84933333333'
+    if cause == 'wrong-challenge': proof['challenge_id'] = str(uuid4())
+    assert client.post(CONFIRM, headers=headers, json=proof).status_code == 400
+    assert client.get('/auth/me', headers=headers).json()['phone'] == OLD
 
 
-def test_phone_changes_only_after_valid_new_code_and_old_number_becomes_available(client,credentials,account,session_factory):
-    owner,headers=account
-    initial=request_code(client,headers)
-    assert verify(client,headers,initial).status_code==200
+def test_resend_invalidates_previous_code_and_rate_limit_survives_target_changes(client, account, delivery, session_factory):
+    user, headers = account
+    old = challenge(client, account, delivery)
+    result = client.post(REQUEST, headers=headers, json={'phone':'+84922222222'})
+    assert result.status_code == 429 and result.headers['retry-after'] == '60'
+    assert len(delivery) == 1
     with session_factory() as db:
-        row=db.get(PhoneChallenge,UUID(owner['id']))
-        row.requested_at=datetime.now(timezone.utc)-timedelta(minutes=2);db.commit()
-    new=request_code(client,headers,'0912345678')
-    before=client.get('/auth/me',headers=headers).json()
-    assert before['phone']==initial['phone'] and before['is_phone_verified']
-    wrong='000000' if new['code']!='000000' else '999999'
-    assert verify(client,headers,new,code=wrong).status_code==400
-    assert client.get('/auth/me',headers=headers).json()['phone']==initial['phone']
-    changed=verify(client,headers,new)
-    assert changed.status_code==200 and changed.json()['phone']=='+84912345678'
-    assert changed.json()['is_phone_verified']
-    _,other_headers=another_account(client,credentials)
-    released=request_code(client,other_headers,initial['phone'])
-    assert verify(client,other_headers,released).status_code==200
-    assert client.patch('/auth/me',headers=headers,json={'phone':initial['phone']}).status_code==409
-    assert client.get('/auth/me',headers=headers).json()['phone']==new['phone']
-
-
-def test_database_rejects_duplicate_phone_but_allows_multiple_missing_phones(client,credentials,account,session_factory):
-    from sqlalchemy.exc import IntegrityError
-    owner,_=account;other,_=another_account(client,credentials)
+        record = db.get(PhoneChangeChallenge, UUID(user['id']))
+        record.requested_at = datetime.now(timezone.utc)-timedelta(minutes=2)
+        db.commit()
+    result = client.post(REQUEST, headers=headers, json={'phone':NEW})
+    assert result.status_code == 202
+    assert client.post(CONFIRM, headers=headers, json=old).status_code == 400
     with session_factory() as db:
-        first=db.get(User,UUID(owner['id']));second=db.get(User,UUID(other['id']))
-        assert first.phone is None and second.phone is None
-        first.phone='+84901234567';db.commit()
-        second.phone=first.phone
-        with pytest.raises(IntegrityError):db.commit()
-        db.rollback()
-        assert db.get(User,UUID(other['id'])).phone is None
+        record = db.get(PhoneChangeChallenge, UUID(user['id']))
+        record.sent_count = 6
+        record.requested_at = datetime.now(timezone.utc)-timedelta(minutes=2)
+        db.commit()
+    assert client.post(REQUEST, headers=headers, json={'phone':NEW}).status_code == 429
+
+
+def test_smtp_failure_invalidates_code_and_preserves_old_phone(client, account, delivery, session_factory, monkeypatch):
+    user, headers = account
+    first_phone(client, headers)
+    def unavailable(*args):
+        delivery.append(args)
+        raise HTTPException(503,'Mail unavailable')
+    monkeypatch.setattr(mail, 'send_code', unavailable)
+    assert client.post(REQUEST, headers=headers, json={'phone':NEW}).status_code == 503
+    with session_factory() as db:
+        record = db.get(PhoneChangeChallenge, UUID(user['id']))
+        assert record.code_hash is None
+        proof = {'phone':NEW,'challenge_id':str(record.request_id),'code':delivery[-1][1]}
+    assert client.post(CONFIRM, headers=headers, json=proof).status_code == 400
+    assert client.get('/auth/me', headers=headers).json()['phone'] == OLD
+
+
+def second_account(client, credentials):
+    creds = {**credentials,'email':'second@example.com'}
+    client.post('/auth/register', json=creds)
+    token = client.post('/auth/login', json=creds).json()['access_token']
+    return {'Authorization':'Bearer '+token}
+
+
+def test_unique_phone_cannot_be_claimed_initially_or_by_change_and_old_number_is_released(client, account, credentials, delivery):
+    _, headers = account
+    proof = challenge(client, account, delivery)
+    other = second_account(client, credentials)
+    assert client.patch('/auth/me', headers=other, json={'phone':'0901234567'}).status_code == 409
+    first_phone(client, other, NEW)
+    # The target was available when the code was requested, then taken by another account.
+    assert client.post(CONFIRM, headers=headers, json=proof).status_code == 409
+    assert client.get('/auth/me', headers=headers).json()['phone'] == OLD
+    assert client.post(REQUEST, headers=other, json={'phone':OLD}).status_code == 409
+    # Freeing NEW requires email confirmation, then the existing valid proof can finish.
+    sent = client.post(REQUEST, headers=other, json={'phone':'+84922222222'}).json()
+    other_proof = {'phone':'+84922222222','challenge_id':sent['challenge_id'],'code':delivery[-1][1]}
+    assert client.post(CONFIRM, headers=other, json=other_proof).status_code == 200
+    assert client.post(CONFIRM, headers=headers, json=proof).status_code == 200
+    # Old number can now be assigned by the other account, through email confirmation only.
+    assert client.get('/auth/me', headers=other).json()['phone'] == '+84922222222'
+
+
+def test_cross_user_and_revoked_session_cannot_confirm_or_send(client, account, credentials, delivery):
+    _, headers = account
+    proof = challenge(client, account, delivery)
+    other = second_account(client, credentials)
+    assert client.post(CONFIRM, headers=other, json=proof).status_code == 400
+    assert client.post(REQUEST, json={'phone':NEW}).status_code == 401
+    assert client.post('/auth/logout', headers=headers).status_code == 204
+    assert client.post(CONFIRM, headers=headers, json=proof).status_code == 401
+    assert client.post(REQUEST, headers=headers, json={'phone':NEW}).status_code == 401
+
+
+@pytest.mark.parametrize('body', [{'phone':'abc'},{'phone':None},{'phone':NEW,'email':'attacker@example.com'}])
+def test_invalid_phone_or_alternate_email_rejected(body, client, account, delivery):
+    _, headers = account
+    first_phone(client, headers)
+    assert client.post(REQUEST, headers=headers, json=body).status_code == 422
+    assert delivery == []
+
+
+@pytest.mark.parametrize('method,path', [('post','/auth/phone/request-code'),('post','/auth/phone/verify'),('get','/auth/phone/test-message')])
+def test_removed_sms_endpoints_return_404(method, path, client, account):
+    _, headers = account
+    assert getattr(client, method)(path, headers=headers).status_code == 404
+
+
+def test_order_eligibility_checks_saved_contact_without_verification_flag(client, account):
+    import os
+    user, headers = account
+    params = {'customer_id':user['id'],'phone':'0901234567'}
+    assert client.get('/internal/auth/phone-eligibility', params=params).status_code == 401
+    internal = {'X-Internal-Token':os.environ['INTERNAL_API_TOKEN']}
+    assert client.get('/internal/auth/phone-eligibility', params=params, headers=internal).json()['matches_account'] is False
+    assert client.get('/internal/auth/phone-eligibility', params={**params,'phone':' '*10}, headers=internal).status_code == 422
+    first_phone(client, headers)
+    result = client.get('/internal/auth/phone-eligibility', params=params, headers=internal)
+    assert result.status_code == 200 and result.json()['matches_account'] is True
+    params['phone'] = NEW
+    assert client.get('/internal/auth/phone-eligibility', params=params, headers=internal).json()['matches_account'] is False

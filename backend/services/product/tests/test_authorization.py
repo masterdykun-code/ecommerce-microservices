@@ -26,10 +26,10 @@ def test_browsing_is_public_but_spoofed_admin_header_does_not_allow_writes(clien
 
 
 @pytest.mark.parametrize("path,body", [
-    ("/internal/stock/consume", {"product_id": 1, "quantity": 1}),
     ("/internal/stock/reservations", {"order_id": str(uuid4()), "items": [{"product_id": 1, "quantity": 1}]}),
     (f"/internal/stock/reservations/{uuid4()}/commit", None),
     (f"/internal/stock/reservations/{uuid4()}/release", None),
+    (f"/internal/stock/reservations/{uuid4()}/return", None),
 ])
 def test_admin_bearer_does_not_replace_internal_token(path, body, client):
     client.headers.pop("X-Internal-Token")

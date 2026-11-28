@@ -30,10 +30,25 @@ for name, service in config["services"].items():
         issues.append(f"{name}: restart policy missing")
 auth = config["services"]["auth-service"]["environment"]
 if args.cloud:
-    if auth.get("SMS_BACKEND") != "twilio":
-        issues.append("Public checkout requires real SMS verification; local SMS is forbidden")
-    if not all(auth.get(key) for key in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID")):
-        issues.append("Configure Twilio Verify credentials for public phone verification")
+    if config["services"]["order-service"]["environment"].get("REQUIRE_ACCOUNT_PHONE") != "true":
+        issues.append("Public checkout requires the saved account phone to match the recipient")
+    from urllib.parse import urlsplit
+    payment = config["services"]["payment-service"]["environment"]
+    if any(config["services"][name].get("environment", {}).get("PAYMENT_PROVIDER") != "vnpay_sandbox"
+           for name in ("payment-service", "order-service", "order-worker")):
+        issues.append("Public payment requires VNPAY Sandbox; mock is development-only")
+    if not payment.get("VNPAY_TMN_CODE") or not payment.get("VNPAY_HASH_SECRET"):
+        issues.append("Configure VNPAY_TMN_CODE and VNPAY_HASH_SECRET")
+    if urlsplit(payment.get("VNPAY_RETURN_URL", "")).scheme != "https":
+        issues.append("Public VNPAY return URL must use HTTPS")
+    notification=config["services"].get("notification-worker",{}).get("environment",{})
+    if notification.get("ORDER_EMAIL_ENABLED")=="true":
+        if not notification.get("SMTP_HOST") or not notification.get("SMTP_FROM") or notification.get("SMTP_HOST")=="mailpit":
+            issues.append("Order notification worker needs real SMTP")
+        if notification.get("SMTP_STARTTLS")!="true" and notification.get("SMTP_SSL")!="true":
+            issues.append("Order notification SMTP must use TLS")
+        if urlsplit(notification.get("STORE_PUBLIC_URL","")).scheme!="https":
+            issues.append("Order emails require an HTTPS storefront URL on cloud")
     if auth.get("AUTH_COOKIE_SECURE") != "true":
         issues.append("Secure Google nonce cookie required")
     if not auth.get("SMTP_HOST") or not auth.get("SMTP_FROM"):
@@ -57,7 +72,7 @@ if args.cloud:
             issues.append(name+": database network must be internal")
         if config["services"][name+"-db"].get("ports"):
             issues.append(name+": database must not publish a host port")
-    for name in ("gateway", "order-worker", *(n+"-service" for n in ("auth", "product", "cart", "order", "payment", "review"))):
+    for name in ("gateway", "order-worker", "notification-worker", *(n+"-service" for n in ("auth", "product", "cart", "order", "payment", "review"))):
         service = config["services"][name]
         if not service.get("mem_limit") or not service.get("cpus"):
             issues.append(name+": CPU and memory limits required")

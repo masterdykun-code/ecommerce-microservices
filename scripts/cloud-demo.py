@@ -33,12 +33,13 @@ class Lab:
         self.base = f"http://127.0.0.1:{port}"
         env = {name.upper()+"_DB_PASSWORD": secrets.token_urlsafe(32) for name in NAMES}
         env.update(JWT_SECRET_KEY=secrets.token_urlsafe(48), INTERNAL_API_TOKEN=secrets.token_urlsafe(48),
-                   GATEWAY_PORT=str(port), GATEWAY_BIND_ADDRESS="127.0.0.1", SMS_BACKEND="local", APP_ENV="development",
-                   EMAIL_VERIFICATION_REQUIRED="true", REQUIRE_VERIFIED_PHONE="true", BACKEND_SUBNET="172.30.20.0/24")
+                   GATEWAY_PORT=str(port), GATEWAY_BIND_ADDRESS="127.0.0.1", APP_ENV="development", PAYMENT_PROVIDER="mock", ORDER_EMAIL_ENABLED="false",
+                   EMAIL_VERIFICATION_REQUIRED="true", REQUIRE_ACCOUNT_PHONE="true", BACKEND_SUBNET="172.30.20.0/24")
         (self.directory/".env").write_text("\n".join(k+"="+v for k,v in env.items())+"\n", encoding="utf-8")
         override = {"services": {name+"-service": {"image": "ecommerce-microservices-"+name+"-service", "build": None} for name in NAMES}}
         override["services"].update({"gateway": {"image": "ecommerce-microservices-gateway", "build": None},
-                                    "order-worker": {"image": "ecommerce-microservices-order-worker", "build": None}})
+                                    "order-worker": {"image": "ecommerce-microservices-order-worker", "build": None},
+                                    "notification-worker": {"image":"ecommerce-microservices-notification-worker","build":None}})
         (self.directory/"images.json").write_text(json.dumps(override), encoding="utf-8")
         self.prefix = ["docker", "compose", "--project-name", self.name, "--env-file", str(self.directory/".env"),
                        "-f", str(ROOT/"compose.yml"), "-f", str(ROOT/"compose.resources.yml"), "-f", str(self.directory/"images.json")]
@@ -80,7 +81,7 @@ class Lab:
 
     def seed(self):
         password = secrets.token_urlsafe(24)
-        self.python("auth", "from app.database import SessionLocal\nfrom app.models import User\nfrom app.security import password_hash\nfrom datetime import datetime, timezone\nwith SessionLocal() as db:\n    db.add(User(email='lab-admin@example.com',password_hash=password_hash.hash("+repr(password)+"),role='admin',is_email_verified=True,phone='+84901234567',phone_verified_at=datetime.now(timezone.utc),phone_verification_method='local'))\n    db.commit()\nprint('{}')")
+        self.python("auth", "from app.database import SessionLocal\nfrom app.models import User\nfrom app.security import password_hash\nfrom datetime import datetime, timezone\nwith SessionLocal() as db:\n    db.add(User(email='lab-admin@example.com',password_hash=password_hash.hash("+repr(password)+"),role='admin',is_email_verified=True,phone='+84901234567'))\n    db.commit()\nprint('{}')")
         self.token = self.api("POST", "/auth/login", {"email": "lab-admin@example.com", "password": password})["access_token"]
         product = self.api("POST", "/products", {"name": "Lab product", "price": "120000.00", "stock": 20}, expected=(201,))
         return product["id"]

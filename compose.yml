@@ -126,12 +126,18 @@ services:
       PRODUCT_SERVICE_URL: http://product-service:8000
       CART_SERVICE_URL: http://cart-service:8000
       PAYMENT_SERVICE_URL: http://payment-service:8000
+      APP_ENV: ${APP_ENV:-development}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-vnpay_sandbox}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local-demo-internal-token}
       SERVICE_TIMEOUT_SECONDS: ${SERVICE_TIMEOUT_SECONDS:-3}
       AUTH_SERVICE_URL: http://auth-service:8000
-      REQUIRE_VERIFIED_PHONE: ${REQUIRE_VERIFIED_PHONE:-true}
+      REQUIRE_ACCOUNT_PHONE: ${REQUIRE_ACCOUNT_PHONE:-true}
       REQUIRE_SHIPPING_ADDRESS: ${REQUIRE_SHIPPING_ADDRESS:-true}
       ORDER_HOLD_MINUTES: ${ORDER_HOLD_MINUTES:-30}
+      ORDER_EMAIL_ENABLED: ${ORDER_EMAIL_ENABLED:-true}
+      SHIPPING_FEE: ${SHIPPING_FEE:-25000}
+      FREE_SHIPPING_THRESHOLD: ${FREE_SHIPPING_THRESHOLD:-500000}
+      RETURN_WINDOW_DAYS: ${RETURN_WINDOW_DAYS:-7}
     expose:
       - "8000"
     depends_on:
@@ -175,6 +181,12 @@ services:
     environment:
       <<: *jwt-environment
       DATABASE_URL: postgresql+psycopg://${PAYMENT_DB_USER:-payments}:${PAYMENT_DB_PASSWORD:-payment_dev_password}@payment-db:5432/${PAYMENT_DB_NAME:-payment_db}
+      APP_ENV: ${APP_ENV:-development}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-vnpay_sandbox}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-http://localhost:8080/thanh-toan/ket-qua}
+      VNPAY_QUERY_IP_ADDR: ${VNPAY_QUERY_IP_ADDR:-}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local-demo-internal-token}
     expose:
       - "8000"
@@ -218,10 +230,6 @@ services:
       EMAIL_VERIFICATION_REQUIRED: ${EMAIL_VERIFICATION_REQUIRED:-true}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       APP_ENV: ${APP_ENV:-development}
-      SMS_BACKEND: ${SMS_BACKEND:-disabled}
-      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
-      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
-      TWILIO_VERIFY_SERVICE_SID: ${TWILIO_VERIFY_SERVICE_SID:-}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
@@ -303,6 +311,35 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.path.getmtime('/tmp/order-worker.heartbeat') < 120"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 45s
+
+  notification-worker:
+    <<: *service-defaults
+    networks: [backend, order_db]
+    build:
+      context: .
+      dockerfile: backend/services/order/Dockerfile
+    command: ["python", "-m", "app.notification_worker"]
+    environment:
+      <<: *order-environment
+      STORE_PUBLIC_URL: ${STORE_PUBLIC_URL:-http://localhost:8080}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      SMTP_SSL: ${SMTP_SSL:-false}
+    depends_on:
+      order-service:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.path.getmtime('/tmp/notification-worker.heartbeat') < 120"]
       interval: 30s
       timeout: 3s
       retries: 3

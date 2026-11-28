@@ -7,14 +7,14 @@ Các lệnh chạy tại thư mục gốc project. Docker Desktop phải đang h
 ```powershell
 # Chỉ dùng --init cho bản clone mới chưa có .env/database.
 python scripts/configure-secrets.py --init
-docker compose -f compose.yml -f compose.mail.yml up -d --build --wait
+docker compose -f compose.yml up -d --build --wait
 ```
 
 Nếu đã có `.env`, giữ file đó. Nếu database đang dùng mật khẩu mẫu, backup trước rồi chạy `python scripts/configure-secrets.py --rotate-existing`; lệnh này dừng các API, đổi mật khẩu role PostgreSQL và ghi lại `.env`. Sau đó chạy lại Compose với đúng các override đang dùng. Các phiên JWT cũ sẽ mất hiệu lực. Không đổi riêng `POSTGRES_PASSWORD` trong `.env` của database đã có volume vì biến đó không tự đổi mật khẩu role hiện hữu.
 
 - Cửa hàng: http://localhost:8080
-- Hộp thư thử nghiệm: http://127.0.0.1:8025
-- Mailpit nhận email qua SMTP nội bộ; không gửi thư ra Gmail thật. Chọn đăng ký/quên mật khẩu rồi mở hộp thư trên để lấy mã.
+- Mã email gửi đến Inbox/Spam qua SMTP trong `.env`. Điền cấu hình SMTP trước khi thử đăng ký/quên mật khẩu.
+- Mailpit chỉ là tùy chọn kiểm thử/CI. Thêm `-f compose.mail.yml` sẽ thay SMTP thật bằng hộp thư nội bộ http://127.0.0.1:8025; không dùng overlay này khi gửi Gmail.
 - Tài khoản admin vẫn được tạo bằng `docker compose exec auth-service python -m app.create_admin --email admin@example.com`. CLI hỏi mật khẩu, không có mật khẩu admin mặc định.
 
 Tạo tài khoản → đăng nhập bị yêu cầu xác thực → gửi mã → nhập 6 chữ số → đăng nhập. Quên mật khẩu → kiểm tra email đã đăng ký → gửi mã → xác nhận mã → nhập và xác nhận mật khẩu mới ít nhất 12 ký tự → đăng nhập lại. Email chưa đăng ký trả 404 và giao diện ở lại bước nhập email; không gửi thư, không tạo mã hoặc tài khoản mới. Chỉ khi mã đúng mới cấp quyền đặt lại mật khẩu một lần, có hiệu lực 5 phút; quyền này chỉ giữ trong bộ nhớ giao diện, không lưu vào URL hoặc storage. Mã dùng một lần, hết hạn sau 10 phút, tối đa 5 lần nhập sai; gửi lại cách nhau 60 giây, tối đa 6 lần mỗi giờ cho mỗi email/mục đích. Mã được lưu dưới dạng HMAC, không trả qua API hoặc log. Gửi mã mới làm mã cũ mất hiệu lực. Mã xác thực email không dùng để đặt lại mật khẩu.
@@ -31,7 +31,7 @@ http://localhost:8080
 http://localhost:5173
 ```
 
-Thêm origin HTTPS khi triển khai. Origin gồm scheme, hostname và cổng, không có đường dẫn. Bản này dùng nút GIS nhận ID token trong JavaScript, không dùng server authorization-code redirect; **Authorized redirect URIs để trống**. Nếu mở qua `127.0.0.1`, cấu hình origin tương ứng hoặc dùng nhất quán `localhost`.
+Thêm origin HTTPS khi triển khai. Origin gồm scheme, hostname và cổng, không có đường dẫn. Bản này dùng nút GIS nhận ID token trong JavaScript, không dùng server authorization-code redirect; **Authorized redirect URIs để trống**. Docker local dùng nhất quán `http://localhost:8080`. Frontend tự chuyển từ `http://127.0.0.1:8080` sang localhost trước khi khởi tạo đăng nhập, giữ đường dẫn/query/fragment. Các cổng dev khác vẫn cần origin tương ứng trong Google Console.
 
 Ghi **Client ID** vào `.env`:
 
@@ -40,7 +40,7 @@ GOOGLE_CLIENT_ID=YOUR_CLIENT_ID.apps.googleusercontent.com
 ```
 
 ```powershell
-docker compose -f compose.yml -f compose.mail.yml up -d auth-service
+docker compose -f compose.yml up -d auth-service
 ```
 
 Không cần build lại frontend: `/auth/google/config` cung cấp Client ID và nonce khi chạy. Không dùng Client Secret cho luồng này. Backend xác minh chữ ký, hạn token và audience qua thư viện google-auth, kiểm tra issuer, nonce, email_verified; tài khoản được định danh bằng `sub`, không bằng email. Google phải có quyền xác thực email Gmail/Workspace đó. Với email bên thứ ba không có claim Workspace, đăng ký bằng mã email trước.

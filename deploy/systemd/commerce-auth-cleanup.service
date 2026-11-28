@@ -1,0 +1,15 @@
+[Unit]
+Description=Clean expired commerce login sessions and codes
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=ecommerce
+WorkingDirectory=/opt/ecommerce-microservices
+EnvironmentFile=/opt/ecommerce-microservices/.env
+Environment=COMPOSE_FILE=compose.yml:compose.cloud.yml:compose.resources.yml:compose.monitoring.yml:compose.release.yml:.deploy/images.json
+Environment=COMPOSE_ENV_FILES=.env,.env.release
+ExecStart=/usr/bin/python3 scripts/auth-cleanup.py --apply --keep-days 1
+TimeoutStartSec=120
+UMask=0077

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 IS_WINDOWS = os.name == "nt"
 NAMES = ("auth", "product", "cart", "order", "payment", "review")
 FILES = ("compose.yml", "compose.cloud.yml", "compose.resources.yml", "compose.monitoring.yml", "compose.release.yml")
-WRITERS = ("edge", "gateway", "order-worker", *(name+"-service" for name in NAMES))
+WRITERS = ("edge", "gateway", "order-worker", "notification-worker", *(name+"-service" for name in NAMES))
 
 
 def validate(tag, prefix):
@@ -103,6 +103,7 @@ def main():
                         raise ValueError("Registry digest missing for "+name)
                     images[name+"-service" if name != "gateway" else name] = {"image": digest}
                 images["order-worker"] = images["order-service"]
+                images["notification-worker"] = images["order-service"]
                 target["images"] = images
                 save(pins_path, {"services": images})
             # Stop application writers before even a database-container recreate.

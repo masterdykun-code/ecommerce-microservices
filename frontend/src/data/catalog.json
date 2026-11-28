@@ -1,10 +1,74 @@
 [
-  {"id":"sample-lamp","name":"Đèn bàn Noma","category":"Góc làm việc","price":"690000.00","stock":12,"image_url":"/images/lamp.jpg","description":"Một khoảng sáng vừa đủ cho góc bàn. Chao đèn kim loại màu xám, đường nét đơn giản, dễ kết hợp với góc làm việc của bạn."},
-  {"id":"sample-mug","name":"Cốc gốm Lặng","category":"Đồ dùng hằng ngày","price":"185000.00","stock":24,"image_url":"/images/mug.jpg","description":"Chiếc cốc trắng cho cà phê sáng hay một tách trà chiều. Dáng tròn vừa tay, bề mặt gốm giản dị, dùng được mỗi ngày."},
-  {"id":"sample-chair","name":"Ghế tựa Aki","category":"Không gian sống","price":"1750000.00","stock":6,"image_url":"/images/chair.jpg","description":"Chân gỗ sáng màu và mặt ghế bọc vải xám. Một chỗ ngồi cho góc đọc sách, bàn làm việc hoặc những buổi trò chuyện thật lâu."},
-  {"id":"sample-bag","name":"Balo vải Gọn","category":"Đồ dùng hằng ngày","price":"390000.00","stock":10,"image_url":"/images/bag.jpg","description":"Gọn nhẹ cho một ngày ra ngoài. Tông xanh đậm, có ngăn trước và quai xách, đủ chỗ cho những vật dụng thường mang theo."},
-  {"id":"sample-bowls","name":"Bộ gốm Lam","category":"Đồ dùng hằng ngày","price":"420000.00","stock":8,"image_url":"/images/vase.jpg","description":"Sắc men xanh nhẹ cho bàn ăn hằng ngày. Một lựa chọn giản dị để những bữa cơm ở nhà thêm phần dễ chịu. Ảnh minh họa bộ sưu tập."},
-  {"id":"sample-notebook","name":"Sổ tay Bản","category":"Góc làm việc","price":"89000.00","stock":30,"image_url":"/images/notebook.jpg","description":"Một cuốn sổ cho ý tưởng, danh sách và những điều muốn giữ lại. Trang kẻ dòng, đóng gáy lò xo, dễ mở phẳng trên bàn."},
-  {"id":"sample-oil","name":"Tinh dầu Dịu","category":"Không gian sống","price":"225000.00","stock":15,"image_url":"/images/tray.jpg","description":"Chai tinh dầu nhỏ với ống nhỏ giọt, dành cho góc nhà yêu thích. Hương nhẹ để tận hưởng một buổi chiều chậm rãi."},
-  {"id":"sample-candle","name":"Nến thơm Sớm","category":"Không gian sống","price":"245000.00","stock":9,"image_url":"/images/candle.jpg","description":"Ánh nến ấm trong chiếc ly thủy tinh. Đặt ở góc đọc sách hoặc bàn trà, cho một khoảng thời gian dành riêng cho bạn."}
+  {
+    "id": "sample-lamp",
+    "name": "Đèn bàn Noma",
+    "category": "Góc làm việc",
+    "price": "690000.00",
+    "stock": 12,
+    "image_url": "/images/lamp.jpg",
+    "description": "Một khoảng sáng vừa đủ cho góc bàn. Chao đèn kim loại màu xám, đường nét đơn giản, dễ kết hợp với góc làm việc của bạn."
+  },
+  {
+    "id": "sample-mug",
+    "name": "Cốc gốm Lặng",
+    "category": "Đồ dùng hằng ngày",
+    "price": "185000.00",
+    "stock": 24,
+    "image_url": "/images/mug.jpg",
+    "description": "Chiếc cốc trắng cho cà phê sáng hay một tách trà chiều. Dáng tròn vừa tay, bề mặt gốm giản dị, dùng được mỗi ngày."
+  },
+  {
+    "id": "sample-chair",
+    "name": "Ghế tựa Aki",
+    "category": "Không gian sống",
+    "price": "1750000.00",
+    "stock": 6,
+    "image_url": "/images/chair.jpg",
+    "description": "Chân gỗ sáng màu và mặt ghế bọc vải xám. Một chỗ ngồi cho góc đọc sách, bàn làm việc hoặc những buổi trò chuyện thật lâu."
+  },
+  {
+    "id": "sample-bag",
+    "name": "Balo vải Gọn",
+    "category": "Đồ dùng hằng ngày",
+    "price": "390000.00",
+    "stock": 10,
+    "image_url": "/images/bag.jpg",
+    "description": "Gọn nhẹ cho một ngày ra ngoài. Tông xanh đậm, có ngăn trước và quai xách, đủ chỗ cho những vật dụng thường mang theo."
+  },
+  {
+    "id": "sample-bowls",
+    "name": "Bộ gốm Lam",
+    "category": "Đồ dùng hằng ngày",
+    "price": "420000.00",
+    "stock": 8,
+    "image_url": "/images/vase.jpg",
+    "description": "Sắc men xanh nhẹ cho bàn ăn hằng ngày. Một lựa chọn giản dị để những bữa cơm ở nhà thêm phần dễ chịu. Ảnh minh họa bộ sưu tập."
+  },
+  {
+    "id": "sample-notebook",
+    "name": "Sổ tay Bản",
+    "category": "Góc làm việc",
+    "price": "89000.00",
+    "stock": 30,
+    "image_url": "/images/notebook.jpg",
+    "description": "Một cuốn sổ cho ý tưởng, danh sách và những điều muốn giữ lại. Trang kẻ dòng, đóng gáy lò xo, dễ mở phẳng trên bàn."
+  },
+  {
+    "id": "sample-oil",
+    "name": "Tinh dầu Dịu",
+    "category": "Không gian sống",
+    "price": "225000.00",
+    "stock": 15,
+    "image_url": "/images/tray.jpg",
+    "description": "Chai tinh dầu nhỏ với ống nhỏ giọt, dành cho góc nhà yêu thích. Hương nhẹ để tận hưởng một buổi chiều chậm rãi."
+  },
+  {
+    "id": "sample-candle",
+    "name": "Nến thơm Sớm",
+    "category": "Không gian sống",
+    "price": "245000.00",
+    "stock": 9,
+    "image_url": "/images/candle.jpg",
+    "description": "Ánh nến ấm trong chiếc ly thủy tinh. Đặt ở góc đọc sách hoặc bàn trà, cho một khoảng thời gian dành riêng cho bạn."
+  }
 ]

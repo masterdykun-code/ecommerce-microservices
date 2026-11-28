@@ -87,55 +87,6 @@ def test_update_rejects_empty_patch_and_missing_product(client):
     assert client.patch("/products/999", json={"stock": 2, "expected_stock_version": 0}).status_code == 404
 
 
-def test_internal_stock_consumption_is_atomic_and_never_negative(client, db_session):
-    product = create_product(client, stock=2).json()
-    product_id = product["id"]
-
-    consumed = client.post(
-        "/internal/stock/consume",
-        json={"product_id": product_id, "quantity": 2},
-        headers={"Idempotency-Key": "order-line-1"},
-    )
-    assert consumed.status_code == 200
-    assert consumed.json()["stock"] == 0
-    assert db_session.get(Product, product_id).stock == 0
-    assert db_session.get(InventoryMovement, "order-line-1").quantity == 2
-
-    repeated = client.post(
-        "/internal/stock/consume",
-        json={"product_id": product_id, "quantity": 2},
-        headers={"Idempotency-Key": "order-line-1"},
-    )
-    assert repeated.status_code == 200
-    assert repeated.json()["stock"] == 0
-
-    reused_key = client.post(
-        "/internal/stock/consume",
-        json={"product_id": product_id, "quantity": 1},
-        headers={"Idempotency-Key": "order-line-1"},
-    )
-    assert reused_key.status_code == 409
-
-    insufficient = client.post(
-        "/internal/stock/consume",
-        json={"product_id": product_id, "quantity": 1},
-        headers={"Idempotency-Key": "order-line-2"},
-    )
-    assert insufficient.status_code == 409
-    assert client.get(f"/products/{product_id}").json()["stock"] == 0
-    assert db_session.get(Product, product_id).stock == 0
-    assert db_session.get(InventoryMovement, "order-line-2") is None
-
-    assert client.post(
-        "/internal/stock/consume",
-        json={"product_id": 999, "quantity": 1},
-        headers={"Idempotency-Key": "order-line-3"},
-    ).status_code == 404
-    assert client.post(
-        "/internal/stock/consume",
-        json={"product_id": product_id, "quantity": 0},
-        headers={"Idempotency-Key": "order-line-4"},
-    ).status_code == 422
 
 
 def test_stock_reservation_commit_is_idempotent(client, db_session):
@@ -224,7 +175,7 @@ def test_multi_product_reservation_is_all_or_nothing(client, db_session):
     assert db_session.get(Product, available["id"]).stock == 5
 
 
-def test_active_reservation_prevents_product_deletion(client):
+def test_archive_keeps_an_active_reservation_available_for_commit(client):
     product = create_product(client, stock=2).json()
     order_id = uuid4()
     result = reserve_inventory(
@@ -233,9 +184,10 @@ def test_active_reservation_prevents_product_deletion(client):
         [{"product_id": product["id"], "quantity": 1}],
     )
     assert result.status_code == 201
-    assert client.delete(f"/products/{product['id']}").status_code == 409
+    assert client.delete(f"/products/{product['id']}").status_code == 204
+    assert client.get(f"/products/{product['id']}").json()["is_active"] is False
 
-    released = client.post(f"/internal/stock/reservations/{order_id}/release")
+    released = client.post(f"/internal/stock/reservations/{order_id}/commit")
     assert released.status_code == 200
     assert client.delete(f"/products/{product['id']}").status_code == 204
 
@@ -246,8 +198,10 @@ def test_delete_and_not_found_statuses(client):
 
     deleted = client.delete(f"/products/{product_id}")
     assert deleted.status_code == 204
-    assert client.get(f"/products/{product_id}").status_code == 404
-    assert client.delete(f"/products/{product_id}").status_code == 404
+    assert client.get(f"/products/{product_id}").json()["is_active"] is False
+    assert client.get("/products").json() == []
+    assert client.delete(f"/products/{product_id}").status_code == 204
+    assert client.get("/products/999999").status_code == 404
     assert client.get("/products/0").status_code == 422
 
 

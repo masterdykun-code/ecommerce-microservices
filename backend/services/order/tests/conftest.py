@@ -53,7 +53,11 @@ class CommerceBackend:
         if path == "/internal/auth/phone-eligibility":
             if self.phone_mode == "unavailable":return httpx.Response(503)
             if self.phone_mode == "timeout":raise httpx.ReadTimeout('phone timeout',request=request)
-            return httpx.Response(200,json={'customer_id':request.url.params['customer_id'],'phone':request.url.params['phone'],'verified':self.phone_mode!='unverified'})
+            result = {'customer_id':request.url.params['customer_id'], 'phone':request.url.params['phone'], 'matches_account':self.phone_mode!='mismatch'}
+            if self.phone_mode == 'wrong-customer': result['customer_id'] = str(uuid4())
+            if self.phone_mode == 'wrong-phone': result['phone'] = '+84999999999'
+            if self.phone_mode == 'invalid': result['matches_account'] = 'true'
+            return httpx.Response(200,json=result)
         if path == "/internal/payments":
             body = json.loads(request.content)
             if self.payment_mode == "timeout":

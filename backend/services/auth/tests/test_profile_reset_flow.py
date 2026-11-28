@@ -29,9 +29,6 @@ def delivery(monkeypatch):
 def test_profile_update_persists_only_owner_fields_and_is_readable_after_login(client, credentials, account, session_factory):
     owner, headers = account
     other = client.post('/auth/register', json={**credentials,'email':'other-profile@example.com'}).json()
-    sent=client.post('/auth/phone/request-code',headers=headers,json={'phone':'0912345678'}).json()
-    code=client.get('/auth/phone/test-message',headers=headers).json()['code']
-    assert client.post('/auth/phone/verify',headers=headers,json={'phone':sent['phone'],'challenge_id':sent['challenge_id'],'code':code}).status_code==200
     result = client.patch('/auth/me', headers=headers, json={'full_name':'  Nguyễn An  ','phone':'+84 912 345 678','date_of_birth':'2000-01-02','address':'123 Nguyễn Trãi','city':'Hồ Chí Minh'})
     assert result.status_code == 200
     profile = result.json()

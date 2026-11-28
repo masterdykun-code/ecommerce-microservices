@@ -5,7 +5,7 @@
 Build image của project local trước. Runner dùng tên image `ecommerce-microservices-<service>` do Compose tại thư mục gốc tạo ra; nếu đã đổi tên project Compose, build/tag lại các image về tên này trước khi chạy.
 
 ```sh
-docker compose -f compose.yml -f compose.mail.yml build
+docker compose -f compose.yml build
 python scripts/cloud-demo.py --stage-seconds 15
 ```
 

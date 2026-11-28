@@ -17,9 +17,12 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
       - run: pip install -c backend/constraints.txt -e backend/shared/security -r backend/services/${{ matrix.service }}/requirements-dev.txt
-      - run: python -m pytest backend/services/${{ matrix.service }}/tests --ignore=backend/services/order/tests/test_interservice.py -q
+      - run: python -m pytest backend/services/${{ matrix.service }}/tests --ignore=backend/services/order/tests/test_interservice.py --ignore=backend/services/order/tests/test_vnpay_interservice.py --ignore=backend/services/order/tests/test_notification_interservice.py -q
       - if: matrix.service == 'auth'
-        run: python -m pytest backend/shared/security/tests scripts/tests -q
+        run: |
+          pip install ruff==0.14.7
+          python scripts/format-backend.py
+          python -m pytest backend/shared/security/tests scripts/tests -q
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -29,10 +32,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '24', cache: npm, cache-dependency-path: frontend/package-lock.json}
       - run: npm ci
+      - run: npm run format:check
       - run: npm test
       - run: npm run build
   compose:
     runs-on: ubuntu-latest
+    env:
+      PAYMENT_PROVIDER: mock
+      APP_ENV: development
+      ORDER_EMAIL_ENABLED: "false"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,6 +54,9 @@ jobs:
       - run: python backend/testsupport/check_postgres_cart_cleanup.py
       - run: python backend/testsupport/check_postgres_phone_uniqueness.py
       - run: python backend/testsupport/check_postgres_worker.py
+      - run: python backend/testsupport/check_postgres_vnpay.py
+      - run: python backend/testsupport/check_postgres_commerce.py
+      - run: python backend/testsupport/check_postgres_notifications.py
       - run: docker compose -f compose.yml -f compose.mail.yml -f compose.monitoring.yml up -d --wait --wait-timeout 180
       - run: python scripts/check-stack.py --monitoring
       - run: docker run --rm --entrypoint promtool -v "$PWD/deploy/monitoring:/etc/prometheus:ro" prom/prometheus:v3.13.5 test rules /etc/prometheus/alert-tests.yml
@@ -74,7 +85,7 @@ jobs:
       - name: Test Nginx gateway in its own process
         run: python -m pytest gateway/tests -q
       - name: Test inter-service HTTP in its own process
-        run: python -m pytest backend/services/order/tests/test_interservice.py -q
+        run: python -m pytest backend/services/order/tests/test_interservice.py backend/services/order/tests/test_vnpay_interservice.py backend/services/order/tests/test_notification_interservice.py -q
       - run: python -m pytest frontend/tests/test_browser.py -q -s
       - if: failure()
         uses: actions/upload-artifact@v4

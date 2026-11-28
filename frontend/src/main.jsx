@@ -14,5 +14,19 @@ import '@fontsource/lora/vietnamese-400-italic.css';
 import './styles.css';
 import App from './App';
 import { StoreProvider } from './Store';
+import { canonicalLocalUrl } from './lib/localOrigin';
 
-ReactDOM.createRoot(document.getElementById('root')).render(<React.StrictMode><BrowserRouter><StoreProvider><App/></StoreProvider></BrowserRouter></React.StrictMode>);
+const canonical = canonicalLocalUrl(window.location.href);
+if (canonical) {
+  window.location.replace(canonical);
+} else {
+  ReactDOM.createRoot(document.getElementById('root')).render(
+    <React.StrictMode>
+      <BrowserRouter>
+        <StoreProvider>
+          <App />
+        </StoreProvider>
+      </BrowserRouter>
+    </React.StrictMode>,
+  );
+}

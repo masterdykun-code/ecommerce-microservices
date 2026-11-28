@@ -6,6 +6,10 @@ const apiPaths = ['/auth', '/products', '/cart', '/orders', '/payments', '/revie
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173, strictPort: true, proxy: Object.fromEntries(apiPaths.map(path => [path, { target, changeOrigin: true }])) },
+  server: {
+    port: 5173,
+    strictPort: true,
+    proxy: Object.fromEntries(apiPaths.map((path) => [path, { target, changeOrigin: true }])),
+  },
   build: { sourcemap: false },
 });

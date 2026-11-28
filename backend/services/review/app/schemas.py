@@ -53,7 +53,11 @@ class ReviewRead(BaseModel):
     @field_validator("created_at", "updated_at", "replied_at")
     @classmethod
     def utc_dates(cls, value):
-        return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
+        return (
+            value.replace(tzinfo=timezone.utc)
+            if value is not None and value.tzinfo is None
+            else value
+        )
 
 
 class ReviewSummary(BaseModel):

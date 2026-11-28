@@ -43,7 +43,7 @@ Worker đã tự đối soát ý định đã lưu và hủy đơn chờ thanh t
 
 ## Đánh giá và bình luận
 
-Trang sản phẩm hiển thị sao, bình luận, bộ lọc số sao và phản hồi riêng của Mộc. Khách chỉ tạo đánh giá khi Order xác nhận đã thanh toán sản phẩm; mỗi tài khoản/sản phẩm có một đánh giá đang lưu. Khách sửa/xóa đánh giá của chính mình. API đọc đánh giá của bản thân giúp khách sửa được cả khi đánh giá nằm ngoài trang đầu của danh sách.
+Trang sản phẩm hiển thị sao, bình luận, bộ lọc số sao và phản hồi riêng của Mộc. Khách chỉ tạo đánh giá khi Order xác nhận đã thanh toán, đã giao sản phẩm và chưa hoàn tiền; mỗi tài khoản/sản phẩm có một đánh giá đang lưu. Khách sửa/xóa đánh giá của chính mình. API đọc đánh giá của bản thân giúp khách sửa được cả khi đánh giá nằm ngoài trang đầu của danh sách.
 
 Admin có danh sách phân trang, lọc sản phẩm/sao/đã phản hồi và tìm nội dung bình luận; có thể tạo/sửa/xóa phản hồi và xóa đánh giá không phù hợp. Phản hồi không thay đổi bình luận hoặc số sao của khách; nội dung hiển thị dưới dạng văn bản, không render HTML. Khi khách sửa nội dung hoặc số sao, phản hồi cũ được gỡ để cửa hàng trả lời đúng phiên bản mới. Chỉ sửa lại cùng giá trị không làm mất phản hồi.
 
@@ -83,7 +83,7 @@ Migration tự chạy khi API khởi động. Đăng nhập admin, mở /quan-ly
 
 Với giỏ 185.000 VND, kiểm tra mức giảm 18.500 VND và số tiền thanh toán 166.500 VND. Sau thanh toán thành công, dashboard phải tăng đúng 166.500 và một đơn; gửi payment lặp không tăng thêm. Thử kết quả thất bại trên đơn khác: doanh thu không tăng và lượt mã được trả. Kiểm tra mã hết hạn, chưa bắt đầu, tạm ngưng và hết lượt đều báo lý do.
 
-Khách đã thanh toán viết bình luận 3 sao. Admin lọc 3 sao và trả lời; trang sản phẩm phải giữ 3 sao/nội dung gốc và hiển thị phản hồi riêng. Khách chưa mua không được tạo đánh giá, customer không truy cập được API admin.
+Khách đã thanh toán và nhận hàng viết bình luận 3 sao. Admin lọc 3 sao và trả lời; trang sản phẩm phải giữ 3 sao/nội dung gốc và hiển thị phản hồi riêng. Khách chưa mua không được tạo đánh giá, customer không truy cập được API admin.
 
 Chạy test từng service riêng (cùng tên package app):
 

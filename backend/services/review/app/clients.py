@@ -28,35 +28,54 @@ class PurchaseClient:
         try:
             response = self.http.get(url, **kwargs)
         except httpx.RequestError as error:
-            raise HTTPException(status_code=503, detail="Purchase verification service did not respond") from error
+            raise HTTPException(
+                status_code=503, detail="Purchase verification service did not respond"
+            ) from error
         if product and response.status_code == 404:
             raise HTTPException(status_code=404, detail="Product not found")
         if response.status_code >= 500:
-            raise HTTPException(status_code=503, detail="Purchase verification service is unavailable")
+            raise HTTPException(
+                status_code=503, detail="Purchase verification service is unavailable"
+            )
         if response.status_code != 200:
-            raise HTTPException(status_code=502, detail="Purchase verification returned an unexpected HTTP status")
+            raise HTTPException(
+                status_code=502, detail="Purchase verification returned an unexpected HTTP status"
+            )
         try:
             return schema.model_validate(response.json())
         except ValueError as error:
-            raise HTTPException(status_code=502, detail="Purchase verification returned invalid data") from error
+            raise HTTPException(
+                status_code=502, detail="Purchase verification returned invalid data"
+            ) from error
 
     def verify_product(self, product_id: int) -> None:
-        product = self._get(f"{self.product_url}/products/{product_id}", CatalogProduct, product=True)
+        product = self._get(
+            f"{self.product_url}/products/{product_id}", CatalogProduct, product=True
+        )
         if product.id != product_id:
             raise HTTPException(status_code=502, detail="Catalog returned a different product")
 
     def paid_order(self, customer_id: UUID, product_id: int) -> UUID:
         if not self.internal_token:
-            raise HTTPException(status_code=503, detail="Internal API authentication is not configured")
+            raise HTTPException(
+                status_code=503, detail="Internal API authentication is not configured"
+            )
         proof = self._get(
-            f"{self.order_url}/internal/orders/purchase-eligibility", PurchaseProof,
+            f"{self.order_url}/internal/orders/purchase-eligibility",
+            PurchaseProof,
             headers={"X-Internal-Token": self.internal_token, **request_headers()},
             params={"customer_id": str(customer_id), "product_id": product_id},
         )
         if proof.customer_id != customer_id or proof.product_id != product_id:
-            raise HTTPException(status_code=502, detail="Order returned purchase proof for a different customer or product")
+            raise HTTPException(
+                status_code=502,
+                detail="Order returned purchase proof for a different customer or product",
+            )
         if not proof.eligible:
-            raise HTTPException(status_code=403, detail="A successfully paid order containing this product is required")
+            raise HTTPException(
+                status_code=403,
+                detail="Bạn chỉ có thể đánh giá sản phẩm sau khi đơn đã giao thành công.",
+            )
         return proof.order_id
 
 

@@ -8,8 +8,9 @@ import threading
 
 
 class MailServer:
-    def __init__(self, path):
+    def __init__(self, path, require_code=True):
         self.path, self.messages, self.lock = path, {}, threading.Lock()
+        self.deliveries,self.require_code=[],require_code
         outer = self
         class Handler(socketserver.StreamRequestHandler):
             def reply(self, value):
@@ -29,14 +30,16 @@ class MailServer:
                             if chunk == b".\r\n": break
                             data.extend(chunk[1:] if chunk.startswith(b"..") else chunk)
                         message = BytesParser(policy=email.policy.default).parsebytes(bytes(data))
-                        match = re.search(r"\b([0-9]{6})\b", message.get_content())
+                        body = message.get_body(preferencelist=("plain",)) if message.is_multipart() else message
+                        match = re.search(r"\b([0-9]{6})\b", body.get_content()) if body else None
                         address = str(message['To']).strip()
-                        if not match:
+                        if not match and outer.require_code:
                             self.reply(b"550 Missing code"); continue
                         with outer.lock:
-                            outer.messages.setdefault(address, []).append(match[1])
+                            outer.deliveries.append(message)
+                            if match:outer.messages.setdefault(address, []).append(match[1])
                             with path.open('a', encoding='utf-8') as output:
-                                output.write(json.dumps({'email':address,'code':match[1]})+'\n')
+                                output.write(json.dumps({'email':address,'code':match[1]} if match else {'email':address,'subject':str(message['Subject'])})+'\n')
                         self.reply(b"250 Message accepted")
                     elif verb == b"QUIT":
                         self.reply(b"221 Bye"); break

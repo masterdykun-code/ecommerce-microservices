@@ -4,6 +4,8 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     JSON,
+    Boolean,
+    true,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -26,15 +28,28 @@ class Product(Base):
         CheckConstraint("price > 0", name="ck_products_price_positive"),
         CheckConstraint("stock >= 0", name="ck_products_stock_nonnegative"),
         Index("ix_products_name", "name"),
+        CheckConstraint(
+            "sku = upper(sku) AND length(sku) BETWEEN 3 AND 40", name="ck_products_sku"
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sku: Mapped[str] = mapped_column(
+        String(40), nullable=False, unique=True, default=lambda: "MOC-" + uuid4().hex[:12].upper()
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    category: Mapped[str] = mapped_column(String(80), nullable=False, default="Khác", server_default="Khác")
+    category: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="Khác", server_default="Khác"
+    )
     image_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
-    stock_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    stock_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -65,7 +80,7 @@ class InventoryReservation(Base):
     __tablename__ = "inventory_reservations"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('RESERVED', 'COMMITTED', 'RELEASED')",
+            "status IN ('RESERVED', 'COMMITTED', 'RELEASED', 'RETURNED')",
             name="ck_inventory_reservations_status",
         ),
     )
@@ -105,7 +120,9 @@ class StockAdjustment(Base):
     actor_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     before: Mapped[int] = mapped_column(Integer, nullable=False)
     after: Mapped[int] = mapped_column(Integer, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class AdminAudit(Base):
@@ -115,4 +132,6 @@ class AdminAudit(Base):
     action: Mapped[str] = mapped_column(String(60), nullable=False)
     target_id: Mapped[str] = mapped_column(String(100), nullable=False)
     changed_fields: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

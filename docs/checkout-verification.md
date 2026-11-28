@@ -1,5 +1,7 @@
 # Kiểm tra checkout với Docker Compose và PostgreSQL
 
+Các ví dụ `outcome=success/failure` trong tài liệu này dành cho **mock ở CI/lab riêng** (`PAYMENT_PROVIDER=mock`, `APP_ENV=development`). Storefront hiện mặc định VNPAY Sandbox; xem [cấu hình và kiểm thử thanh toán tự động](../backend/services/payment/README.md). API mock bị chặn khi chạy VNPAY.
+
 Hướng dẫn này kiểm tra Nginx → Auth/Product/Cart/Order/Payment demo → chốt/trả tồn kho → Review sau thanh toán. Mọi request phía client dùng chung `http://localhost:8080`; backend trao đổi trực tiếp trong Docker network. Các lệnh dùng cổng gateway và tên database/user mặc định; nếu đã thay `.env`, thay các giá trị tương ứng. Payment mô phỏng kết quả, không xử lý tiền thật. Các API người dùng dùng bearer JWT; không dùng `X-User-ID` để đăng nhập.
 
 ## 1. Khởi động
@@ -7,7 +9,7 @@ Hướng dẫn này kiểm tra Nginx → Auth/Product/Cart/Order/Payment demo �
 Mở Docker Desktop hoặc Docker Engine, tạo `.env` từ `.env.example` nếu chưa có. Với `.env` cũ, bổ sung `REVIEW_*`, `GATEWAY_*`, `AUTH_RATE_LIMIT`, `AUTH_*`, `JWT_SECRET_KEY`, `ACCESS_TOKEN_MINUTES`, `PAYMENT_*` và `INTERNAL_API_TOKEN` từ file mẫu. Dùng khóa JWT ngẫu nhiên ít nhất 32 byte, chung cho sáu API; token nội bộ là một giá trị khác, chung cho Product/Cart/Order/Payment/Review. Chạy từ thư mục gốc:
 
 ```powershell
-docker compose -f compose.yml -f compose.mail.yml up -d --build --wait
+docker compose -f compose.yml up -d --build --wait
 docker compose ps
 docker compose exec gateway nginx -t
 Invoke-RestMethod http://localhost:8080/health
@@ -19,7 +21,7 @@ Invoke-RestMethod http://localhost:8080/health/auth
 Invoke-RestMethod http://localhost:8080/health/review
 ```
 
-Cả 15 container (gồm worker và Mailpit) phải healthy. `/health` chỉ xác nhận Nginx còn phản hồi; `/health/{service}` mới kiểm tra API và DB tương ứng. Nếu migration/khởi động lỗi, xem `docker compose logs gateway auth-service product-service cart-service order-service payment-service review-service`. Migration tự chạy và Review có database riêng; không cần xóa volume cũ. Docker build API và gateway dùng context gốc; Dockerfile API nằm trong `backend/services/` và cài package `backend/shared/security`, gateway dùng `gateway/Dockerfile` để build frontend.
+Stack cơ bản gồm 15 container khi bật email (6 DB, 6 API, gateway và 2 worker); các healthcheck phải healthy. Ba container giám sát là tùy chọn. SMTP dùng cấu hình `.env`, không cần Mailpit. `/health` chỉ xác nhận Nginx còn phản hồi; `/health/{service}` mới kiểm tra API và DB tương ứng. Nếu migration/khởi động lỗi, xem `docker compose logs gateway auth-service product-service cart-service order-service payment-service review-service`. Migration tự chạy và Review có database riêng; không cần xóa volume cũ. Docker build API và gateway dùng context gốc; Dockerfile API nằm trong `backend/services/` và cài package `backend/shared/security`, gateway dùng `gateway/Dockerfile` để build frontend.
 
 Swagger cùng origin ở `/docs/auth`, `/docs/product`, `/docs/cart`, `/docs/order`, `/docs/payment`, `/docs/review`. Cấu hình mặc định không publish các cổng 8001–8006; debug trực tiếp cần `docker compose -f compose.yml -f compose.debug.yml up -d --build`. Dùng lại cấu hình mặc định cho các bước qua gateway bên dưới.
 
@@ -71,7 +73,7 @@ $product = Invoke-RestMethod -Method Post -Uri http://localhost:8080/products `
 Invoke-RestMethod http://localhost:8080/products
 Invoke-RestMethod -Method Put -Uri "http://localhost:8080/cart/items/$($product.id)" `
     -Headers $checkoutHeaders -ContentType application/json -Body '{"quantity":2}'
-# Xác nhận điện thoại bằng OTP local trên hồ sơ trước bước này (xem cart-and-phone-verification.md).
+# Lưu số điện thoại vào hồ sơ trước bước này; nếu đã có số thì đổi qua xác nhận email (xem cart-and-phone-verification.md).
 $checkoutBody = @{ shipping = @{ full_name = 'Nguyen Van A'; phone = '0901234567'; address = '123 Nguyen Trai'; city = 'Ho Chi Minh' } } | ConvertTo-Json -Depth 3
 $order = Invoke-RestMethod -Method Post -Uri http://localhost:8080/orders/checkout `
     -Headers $checkoutHeaders -ContentType application/json -Body $checkoutBody
@@ -164,7 +166,7 @@ docker compose exec -T product-db psql -U product -d product_db -c "SELECT order
 docker compose exec -T product-db psql -U product -d product_db -c "SELECT id, stock FROM products WHERE id = $($product.id);"
 ```
 
-Mỗi đơn có đúng một giao dịch; ID, số tiền và currency giữa Order/Payment phải khớp. Reservation tương ứng là `COMMITTED` cho đơn thành công, `RELEASED` cho đơn thất bại. Sau PAID/SUCCEEDED, giỏ trừ các đơn vị snapshot một lần; thất bại giữ giỏ. Xem [quy tắc trừ giỏ và OTP](cart-and-phone-verification.md).
+Mỗi đơn có đúng một giao dịch; ID, số tiền và currency giữa Order/Payment phải khớp. Reservation tương ứng là `COMMITTED` cho đơn thành công, `RELEASED` cho đơn thất bại. Sau PAID/SUCCEEDED, giỏ trừ các đơn vị snapshot một lần; thất bại giữ giỏ. Xem [quy tắc trừ giỏ và đổi số](cart-and-phone-verification.md).
 
 ## 7. Payment hoặc Catalog không phản hồi khi thanh toán
 

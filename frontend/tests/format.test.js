@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cents, confirmedPaid, formatCents, lineMoney, money, recoveryOutcome } from '../src/lib/format.js';
+import {
+  cents,
+  confirmedPaid,
+  formatCents,
+  lineMoney,
+  money,
+  recoveryOutcome,
+} from '../src/lib/format.js';
 
 test('monetary display preserves decimal amounts and large totals', () => {
   assert.equal(cents('19.95') * 2n + cents('10.10'), 5000n);
@@ -15,7 +22,8 @@ test('only a confirmed order and payment combination means paid', () => {
     { status: 'PAID', payment_status: 'FAILED' },
     { status: 'PAYMENT_FAILED', payment_status: 'FAILED' },
     { status: 'PAID', payment_status: null },
-  ]) assert.equal(confirmedPaid(order), false);
+  ])
+    assert.equal(confirmedPaid(order), false);
 });
 test('payment retries retain the outcome and prefer the persisted server result', () => {
   assert.equal(recoveryOutcome({ payment_status: null }, 'failure'), 'failure');

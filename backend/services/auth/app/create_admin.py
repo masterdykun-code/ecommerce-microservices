@@ -10,7 +10,9 @@ from app.security import password_hash
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Create an admin account; no default admin is created at startup.")
+    parser = argparse.ArgumentParser(
+        description="Create an admin account; no default admin is created at startup."
+    )
     parser.add_argument("--email", required=True)
     args = parser.parse_args()
     password = getpass("Admin password (12–128 characters): ")
@@ -21,7 +23,14 @@ def main() -> None:
     except ValueError:
         raise SystemExit("Invalid email or password length; account was not created")
     with SessionLocal() as session:
-        session.add(User(email=str(payload.email), password_hash=password_hash.hash(password), role="admin", is_email_verified=True))
+        session.add(
+            User(
+                email=str(payload.email),
+                password_hash=password_hash.hash(password),
+                role="admin",
+                is_email_verified=True,
+            )
+        )
         try:
             session.commit()
         except IntegrityError:

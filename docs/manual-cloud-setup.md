@@ -1,6 +1,6 @@
 # Các cấu hình cần bổ sung thủ công
 
-Dùng tài liệu này để đưa bản đã kiểm thử local lên Linux Cloud VM. Các giá trị `<...>` phải được thay bằng thông tin của bạn. Không gửi mật khẩu, private key, SMTP password hoặc Twilio token vào chat/Git.
+Dùng tài liệu này để đưa bản đã kiểm thử local lên Linux Cloud VM. Các giá trị `<...>` phải được thay bằng thông tin của bạn. Không gửi mật khẩu, private key, SMTP password vào chat/Git.
 
 ## 1. Đưa mã nguồn đã kiểm tra lên develop
 
@@ -97,7 +97,7 @@ Với lệnh SSH tới Public IPv4 của VM, Source SSH phải cho phép **IPv4*
 (Invoke-RestMethod 'https://checkip.amazonaws.com').Trim()
 ```
 
-Sau khi lưu, thử `Test-NetConnection <public-ip-vm> -Port 22`; chỉ khi `TcpTestSucceeded` là True mới chuyển sang kiểm tra xác thực key. `My IP` là IP công khai của mạng bạn đang dùng, không phải IP VM hoặc địa chỉ Wi-Fi nội bộ. Khi đổi mạng/đổi IP, sửa lại rule SSH. Giữ outbound mặc định để VM tải package/image và gọi Google/SMTP/SMS. Đây là cấu hình theo [AWS Security Group rules](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html).
+Sau khi lưu, thử `Test-NetConnection <public-ip-vm> -Port 22`; chỉ khi `TcpTestSucceeded` là True mới chuyển sang kiểm tra xác thực key. `My IP` là IP công khai của mạng bạn đang dùng, không phải IP VM hoặc địa chỉ Wi-Fi nội bộ. Khi đổi mạng/đổi IP, sửa lại rule SSH. Giữ outbound mặc định để VM tải package/image và gọi Google/SMTP. Đây là cấu hình theo [AWS Security Group rules](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html).
 
 Không thêm inbound cho PostgreSQL `5432`, API `8000–8006`, gateway debug `8080`, Grafana `3000`, Prometheus `9090`, Alertmanager `9093` hoặc Mailpit `8025`. Project để chúng ở Docker network/localhost. Trước mắt chưa cấu hình IPv6 hoặc thêm rule `::/0`.
 
@@ -179,7 +179,7 @@ python3 scripts/configure-secrets.py --init
 chmod 600 .env
 ```
 
-`docker ps` có thể chưa có container, nhưng không được báo permission denied. `--init` chỉ dùng cho bản cài mới chưa có `.env`; với database hiện có, giữ đúng `.env` cũ. Clone lấy mã nguồn, không lấy database/ảnh upload/secrets đang có ở máy Windows. Chưa chạy `release.py` hoặc `docker compose up` cho cloud ở bước này vì còn cấu hình SMTP/SMS và domain.
+`docker ps` có thể chưa có container, nhưng không được báo permission denied. `--init` chỉ dùng cho bản cài mới chưa có `.env`; với database hiện có, giữ đúng `.env` cũ. Clone lấy mã nguồn, không lấy database/ảnh upload/secrets đang có ở máy Windows. Chưa chạy `release.py` hoặc `docker compose up` cho cloud ở bước này vì còn cấu hình SMTP và domain.
 
 ### 2.6. Tạo tên web miễn phí và trỏ tới VM
 
@@ -217,7 +217,7 @@ Thay cả hostname lẫn email bằng giá trị thật. `DOMAIN` chỉ có host
 - Docker/Compose chạy được, user `ecommerce` đọc repo tại `/opt/ecommerce-microservices` và đã có `.env` riêng trên VM.
 - Subdomain DuckDNS trả về đúng Public IPv4; `DOMAIN`/`ACME_EMAIL` trong `.env` VM là giá trị thật.
 
-Có thể cung cấp **Region, Public IPv4, loại máy và hostname** để kiểm tra bước tiếp theo. Không gửi file `.pem`, mã xác minh, token cloud/DuckDNS hoặc nội dung `.env`. Việc đăng nhập Google, email/SMS thật, HTTPS hoạt động và GitHub deploy sẽ được xác minh ở các mục sau.
+Có thể cung cấp **Region, Public IPv4, loại máy và hostname** để kiểm tra bước tiếp theo. Không gửi file `.pem`, mã xác minh, token cloud/DuckDNS hoặc nội dung `.env`. Việc đăng nhập Google, email thật, HTTPS hoạt động và GitHub deploy sẽ được xác minh ở các mục sau.
 
 ## 3. Nội dung điền trong .env trên VM
 
@@ -234,17 +234,13 @@ Mở `/opt/ecommerce-microservices/.env` bằng editor trên VM, điền các kh
 | `SMTP_FROM` | Địa chỉ gửi đã được nhà cung cấp cho phép |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | Tài khoản và app password/API SMTP credential, điền trực tiếp vào file |
 | `SMTP_STARTTLS`, `SMTP_SSL` | Port 587 thường là `true`/`false`; port 465 thường là `false`/`true`; theo hướng dẫn nhà cung cấp |
-| `SMS_BACKEND` | `twilio` khi công khai ứng dụng |
-| `TWILIO_ACCOUNT_SID` | SID tài khoản, bắt đầu `AC...` |
-| `TWILIO_AUTH_TOKEN` | Token bí mật của tài khoản Twilio |
-| `TWILIO_VERIFY_SERVICE_SID` | Verify Service SID, bắt đầu `VA...`; tạo trong Twilio Verify |
-| `EMAIL_VERIFICATION_REQUIRED`, `REQUIRE_VERIFIED_PHONE` | Giữ `true` |
+| `EMAIL_VERIFICATION_REQUIRED`, `REQUIRE_ACCOUNT_PHONE` | Giữ `true` |
 | `GRAFANA_ADMIN_PASSWORD` | Giá trị ngẫu nhiên tối thiểu 24 ký tự do script sinh; đăng nhập Grafana bằng user `admin` |
 | `BACKEND_SUBNET` | Mặc định `172.30.10.0/24`; đổi nếu trùng VPC/VPN/network Docker khác |
 | `GATEWAY_BIND_ADDRESS` | Giữ `127.0.0.1`; Caddy dùng mạng container để truy cập gateway |
 | `BACKUP_S3_URI` | Điền sau khi có bucket, ví dụ `s3://my-course-private-backups/ecommerce` |
 
-Local hiện dùng Mailpit và SMS local. Không dùng `compose.mail.yml` trên VM công khai. `preflight --cloud` sẽ chặn cấu hình email/SMS local; cần đăng ký SMTP và Twilio thật trước khi bật checkout công khai. Tài khoản Twilio trial có thể chỉ gửi tới số đã xác minh, tùy chính sách tài khoản.
+Local hiện dùng SMTP thật trong `.env`, không cần chạy Mailpit. `compose.mail.yml` giữ lại để kiểm thử tùy chọn và CI; không dùng trên VM công khai hoặc khi muốn gửi Gmail. `preflight --cloud` yêu cầu SMTP thật với TLS. Không cần dịch vụ SMS: số đầu tiên lưu trực tiếp, đổi số xác nhận qua email tài khoản.
 
 Trong Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client IDs → Web client:
 
@@ -280,34 +276,49 @@ SMTP_SSL=false
 
 App password là chuỗi 16 ký tự Google sinh; bỏ các dấu cách ngăn nhóm khi điền. Trong nano: Ctrl+O → Enter để lưu, Ctrl+X để thoát. Không đưa mật khẩu vào lệnh shell, Git hoặc chat. Gmail dùng port 587 với STARTTLS theo [tài liệu SMTP Google](https://developers.google.com/workspace/gmail/imap/imap-smtp). Giới hạn gửi thư của tài khoản vẫn áp dụng; không dùng tài khoản này để gửi hàng loạt ngoài phạm vi đồ án.
 
-### 3.2. Twilio Verify khi muốn SMS thật
+### 3.1.1. Email khi chạy local trên Windows
 
-Tạo tài khoản tại [Twilio](https://www.twilio.com/try-twilio), hoàn tất xác minh theo Console, rồi mở sản phẩm **Verify**. Theo [Verify quickstarts](https://www.twilio.com/docs/verify/quickstarts), tạo Verify Service, ví dụ tên `Moc Ecommerce`, chọn SMS và lấy **Service SID bắt đầu VA**. Ở phần account credentials lấy **Account SID bắt đầu AC** và **Auth Token**.
+File `.env` trên VM và `.env` trong `D:\ecommerce-microservices` là hai file độc lập. Điền SMTP_PASSWORD trên VM chưa bật gửi Gmail cho Docker trên Windows. Khi dùng `compose.mail.yml`, Auth gửi thư vào Mailpit ở http://127.0.0.1:8025; file Compose này ghi đè các biến SMTP trong `.env` bằng cấu hình hộp thư thử nghiệm.
 
-Với trial, cần xác minh số nhận thuộc quyền kiểm soát của bạn trong Console trước khi gửi OTP; xem [Try out Verify](https://www.twilio.com/docs/usage/trials/try-out-verify). Với số Việt Nam, kiểm tra **Verify → Settings → Geo permissions → Vietnam** và điều kiện áp dụng cho trial/tài khoản của bạn. Số đích dùng dạng E.164, ví dụ `+84901234567`. Không đảm bảo mọi số/quốc gia đều gửi được chỉ vì đã tạo tài khoản.
-
-Trong `.env` **trên VM**, điền:
+Để local gửi thư thật, mở `.env` local bằng editor và điền trực tiếp thông tin của tài khoản gửi:
 
 ```dotenv
-APP_ENV=production
-SMS_BACKEND=twilio
-TWILIO_ACCOUNT_SID=AC_REPLACE_WITH_YOUR_REAL_ACCOUNT_SID
-TWILIO_AUTH_TOKEN=REPLACE_WITH_YOUR_REAL_AUTH_TOKEN
-TWILIO_VERIFY_SERVICE_SID=VA_REPLACE_WITH_YOUR_REAL_VERIFY_SERVICE_SID
-AUTH_COOKIE_SECURE=true
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_FROM=EMAIL_TAO_APP_PASSWORD@gmail.com
+SMTP_USERNAME=EMAIL_TAO_APP_PASSWORD@gmail.com
+SMTP_PASSWORD=APP_PASSWORD_CUA_BAN
+SMTP_STARTTLS=true
+SMTP_SSL=false
 ```
 
-Các chuỗi `REPLACE...` là chỗ cần thay, không phải credentials hợp lệ. Token phải nhập riêng trong editor trên VM. Twilio có số dư/giới hạn trial riêng; kiểm tra [Verify pricing](https://www.twilio.com/en-us/verify/pricing) và phí quốc gia đích trước khi nâng cấp hoặc gửi nhiều mã. Credit AWS không dùng để thanh toán trực tiếp tài khoản Twilio.
+Thay các giá trị mẫu, giữ nguyên secret/database/JWT khác. Mật khẩu nhập trong editor, không đưa vào chat, Git hoặc đối số lệnh. Sau đó chạy với các overlay đang dùng và bỏ `compose.mail.yml`:
+
+```powershell
+docker compose -f compose.yml -f compose.resources.yml -f compose.monitoring.yml up -d --no-deps --wait auth-service
+```
+
+Mở lại giao diện và yêu cầu gửi mã sau thời gian chờ. Kiểm tra Inbox/Spam của email nhận. Xác thực SMTP/NOOP thành công chỉ chứng minh kết nối và đăng nhập; cần nhận thư và dùng mã trong ứng dụng để xác minh toàn luồng. Để dùng lại Mailpit, thêm `-f compose.mail.yml` khi cập nhật Auth.
+
+Giao diện hiện ghi rõ **Email thử nghiệm** và có liên kết mở hộp thư khi Auth dùng Mailpit. Nút gửi lại có đếm ngược, giữ thời gian chờ theo email/mục đích trong cùng phiên trình duyệt. Server vẫn kiểm tra 60 giây và tối đa 6 lần/giờ; lỗi 429 có Retry-After theo thời gian thực tế, lỗi gửi SMTP trả 503 và vô hiệu mã chưa gửi được.
+
+### 3.2. Đổi số điện thoại qua email
+
+Không cần tạo tài khoản SMS/Twilio hoặc điền token SMS. Tính năng gửi OTP số điện thoại đã được xóa. Giữ cấu hình SMTP ở mục 3.1 để gửi mã đăng ký, quên mật khẩu và xác nhận đổi số.
+
+Tại **Hồ sơ cá nhân**, số đầu tiên được lưu trực tiếp, không cần mã. Khi đã có số, nhập số mới → **Gửi mã qua email** → nhập mã 6 chữ số từ email đăng nhập → **Xác nhận đổi số**. Không thể xóa số đã lưu; số cũ giữ nguyên nếu mã sai, hết hạn hoặc gửi mail lỗi. Mỗi số chỉ thuộc một tài khoản.
+
+Nếu `.env` cũ còn SMS_BACKEND hoặc các khóa TWILIO_*, có thể xóa chúng; không thay SMTP_PASSWORD, JWT hay mật khẩu database. Thay REQUIRE_VERIFIED_PHONE bằng REQUIRE_ACCOUNT_PHONE=true. Chi tiết API và cách tự kiểm tra tại [giỏ hàng và đổi số qua email](cart-and-phone-verification.md).
 
 ### 3.3. Kiểm tra trước khi phát hành
 
-Sau khi cấu hình SMTP/Twilio, chạy trên VM dưới user `ecommerce` tại thư mục project:
+Sau khi cấu hình SMTP, chạy trên VM dưới user `ecommerce` tại thư mục project:
 
 ```sh
 python3 scripts/preflight.py --cloud --monitoring
 ```
 
-Lệnh kiểm tra cấu hình, không gửi email/SMS và không chứng minh thư/tin đã tới người nhận. Trước báo cáo phải kiểm tra tiếp luồng đăng ký/reset và xác minh số bằng tài khoản/số điện thoại thử của chính bạn. Các kiểm thử giả lập nhà cung cấp không thay cho bước giao nhận thật.
+Lệnh kiểm tra cấu hình, không gửi email và không chứng minh thư đã tới người nhận. Trước báo cáo phải kiểm tra tiếp luồng đăng ký/reset và đổi số qua email bằng tài khoản thử của chính bạn. Các kiểm thử giả lập nhà cung cấp không thay cho bước giao nhận thật.
 
 Đăng nhập Google còn cần thêm `https://<hostname-thật-của-bạn>` vào **Authorized JavaScript origins** của OAuth Web client hiện có. Cấu hình Client ID trong `.env` không tự thay đổi origins bên Google Cloud Console.
 
@@ -420,8 +431,112 @@ systemctl list-timers commerce-backup.timer
 
 ## 8. Bằng chứng cần chụp khi báo cáo
 
-- Domain HTTPS hợp lệ, Google login thật, email và SMS đến thiết bị thử.
+- Domain HTTPS hợp lệ, Google login thật, email đến hộp thư thử.
 - GitHub CI/publish/deploy thành công cùng một SHA; `.deploy/release-state.json` khớp SHA đó.
 - Sơ đồ mạng, `docker compose ps`, dashboard RPS/p95/5xx/RAM/CPU và trạng thái worker.
 - Chạy lab theo [cloud-experiments.md](cloud-experiments.md), trình bày cả trạng thái đơn, payment, tồn kho và giỏ trong PostgreSQL.
 - Snapshot được tải lại từ S3 và restore thử; ghi thời gian sao lưu/khôi phục thực tế, không dùng thời gian từ máy khác để kết luận SLA của VM.
+
+
+## Thanh toán VNPAY Sandbox — cần điền thủ công
+
+Project mặc định đã chuyển sang VNPAY Sandbox. Chưa cần phát hành AWS để hoàn thiện tính năng. Tài khoản merchant và khóa ký không thể tự sinh từ project.
+
+| Nơi bổ sung | Nội dung điền |
+|---|---|
+| Trang https://sandbox.vnpayment.vn/devreg | Đăng ký merchant test, tên Mộc, URL website test và email của bạn |
+| `.env` gốc, dòng `VNPAY_TMN_CODE=` | Mã website `vnp_TmnCode` VNPAY cấp |
+| `.env` gốc, dòng `VNPAY_HASH_SECRET=` | Khóa `vnp_HashSecret` VNPAY cấp; chỉ điền trong editor |
+| `.env` gốc, dòng `PAYMENT_PROVIDER=` | `vnpay_sandbox` |
+| `.env` gốc, dòng `VNPAY_RETURN_URL=` | Local: `http://localhost:8080/thanh-toan/ket-qua`; VM sau này: `https://mocdongian.duckdns.org/thanh-toan/ket-qua` |
+| Cấu hình IPN của merchant/SIT | URL HTTPS công khai kết thúc bằng `/payments/vnpay/ipn`; thử local dùng URL tunnel hiện tại |
+
+Hướng dẫn đăng ký, tunnel ngrok, lệnh cập nhật Docker, thẻ test và SQL xác minh nằm tại [Payment Service](../backend/services/payment/README.md#cấu-hình-vnpay-thủ-công). Không đặt IPN về localhost, không dùng domain DuckDNS khi VM chưa phục vụ website. Không đưa khóa ký vào React, Git hoặc chat.
+
+Sau khi điền, cập nhật Payment, Order, worker và gateway theo hướng dẫn; kiểm tra `/payments/config` trả configured=true rồi làm một giao dịch Sandbox. Thiếu thông tin sẽ khóa thanh toán rõ ràng; hệ thống không tự coi đơn thành công hoặc chuyển về thanh toán thủ công. Kiểm thử với thông báo ký giả chỉ xác nhận phần mềm, chưa thay thế giao dịch Sandbox qua merchant của bạn.
+
+
+## Email giao dịch — giữ thư cũ, chỉ gửi sự kiện mới
+
+Lần nâng cấp này dùng mốc **2026-11-28T15:18:35+00:00**. Các thư `PENDING`/`DEAD` trước mốc được chuyển `HELD`, giữ nguyên nội dung và không gửi. Worker chỉ lấy thư đang chờ hợp lệ; không gửi lại `HELD` từ admin.
+
+- `.env` local và `/opt/ecommerce-microservices/.env` trên VM là hai file riêng. Cần điền SMTP cho từng nơi.
+- `ORDER_EMAIL_ENABLED=true` để ghi sự kiện. `STORE_PUBLIC_URL` phải là địa chỉ cửa hàng mà người nhận mở được: local trên cùng máy dùng `http://localhost:8080`; điện thoại/khách ngoài dùng HTTPS domain hoặc tunnel hiện tại.
+- SMTP dùng các dòng `SMTP_*` đã có; không đưa app password vào Git hoặc chat.
+- Trước khi bật worker ở một môi trường có thư cũ, chạy lệnh giữ thư trong [Order README](../backend/services/order/README.md#email-giao-dịch-và-hàng-đợi-bền-vững), kiểm tra số thư rồi mới khởi động worker.
+- Khi thử tự động, dùng `compose.mail.yml` để gửi vào Mailpit. Không dùng SMTP thật cho đơn giả.
+
+Admin xem nhật ký email trong chi tiết đơn. Với thư `DEAD`, sửa nguyên nhân rồi mới thử gửi lại, có ghi lý do. Lỗi email không được xử lý bằng cách sửa trạng thái thanh toán.
+
+## Các cấu hình mới cần kiểm tra
+
+| Vị trí | Nội dung |
+|---|---|
+| `.env` ở gốc project, cả Windows và VM | `SHIPPING_FEE=25000`, `FREE_SHIPPING_THRESHOLD=500000`, `RETURN_WINDOW_DAYS=7` |
+| `.env`, `STORE_PUBLIC_URL` | URL công khai thực tế để các nút trong email mở đúng website |
+| Merchant VNPAY Sandbox | Kiểm tra quyền dùng Refund; xử lý lỗi QueryDr 99 với hỗ trợ merchant. Không tạo giao dịch hoàn khác khi kết quả còn chờ |
+| `.env`, `VNPAY_QUERY_IP_ADDR` | Chỉ điền IP máy chủ khi merchant yêu cầu; không cần thay nếu chưa có yêu cầu |
+| Google Cloud Console → OAuth Client → Authorized JavaScript origins | Thêm đúng `http://localhost:8080` và HTTPS domain đang phục vụ website; origin khác cần đăng ký riêng |
+
+Phí miễn vận chuyển tính trên tiền hàng sau giảm giá. Bản hiện tại hoàn toàn bộ đơn, gồm phí vận chuyển; không hỗ trợ hoàn từng món. Kiểm thử bằng provider giả đã có, nhưng vẫn phải xác minh merchant hỗ trợ trước khi dùng Refund với giao dịch Sandbox thực tế.
+
+## Dọn phiên đăng nhập trên VM
+
+Đăng nhập user `ecommerce`, vào `/opt/ecommerce-microservices`. Sau khi phát hành phiên bản mới và có `.env.release` cùng `.deploy/images.json`, xem trước số dòng hết hạn:
+
+```sh
+python3 scripts/auth-cleanup.py --keep-days 1
+```
+
+Cài lịch chạy 03:30 giờ Việt Nam mỗi ngày:
+
+```sh
+sudo cp deploy/systemd/commerce-auth-cleanup.service /etc/systemd/system/
+sudo cp deploy/systemd/commerce-auth-cleanup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now commerce-auth-cleanup.timer
+systemctl list-timers commerce-auth-cleanup.timer
+```
+
+File service giả định project ở `/opt/ecommerce-microservices`, user `ecommerce` và đã dùng quy trình release. Nếu đường dẫn/user khác, sửa `User`, `WorkingDirectory`, `EnvironmentFile`, `ExecStart` trong file service trước khi cài. Lệnh chỉ dọn phiên/mã hết hạn đã quá thời gian giữ; không xóa tài khoản, đơn hoặc lịch sử quản trị. Xem kết quả: `journalctl -u commerce-auth-cleanup.service --no-pager -n 30`.
+
+## QueryDr báo lỗi 99 nhưng thanh toán đã thành công
+
+Vị trí xem: **Quản trị → Thanh toán → Chi tiết**. Giao diện hiện chỉ đọc trạng thái đã ghi nhận; nút đối soát thủ công, ô lý do và lỗi QueryDr đã được gỡ theo yêu cầu. Thông tin lỗi dưới đây dành cho chẩn đoán backend/tra cứu merchant; ví dụ `SUCCEEDED`/`PAID` cùng mã `00` vẫn giữ nguyên khi QueryDr trả `99`.
+
+1. Tải lại trình duyệt bằng **Ctrl+F5**, mở **Chi tiết** giao dịch để xem số tiền, mã VNPAY, trạng thái đơn và kết quả đã ghi nhận.
+2. Không gửi lại yêu cầu thanh toán để kiểm tra đơn đã PAID. Backend vẫn có IPN và worker phục hồi; giao diện không có nút truy vấn provider. Nếu IPN bị thiếu và QueryDr tự động vẫn lỗi, đơn có thể tiếp tục chờ: cần tra cứu merchant hoặc liên hệ hỗ trợ.
+3. Nếu QueryDr vẫn trả `99`, vào trang merchant Sandbox được VNPAY cung cấp, tra theo mã VNPAY/mã tham chiếu và ngày giao dịch. HTTP 200 với `vnp_ResponseCode=99` không xác nhận đối soát thành công.
+4. Nếu lỗi tiếp diễn, liên hệ hỗ trợ merchant VNPAY để kiểm tra API QueryDr/merchant. Cung cấp môi trường Sandbox, thời điểm truy vấn, mã tham chiếu, mã giao dịch và lỗi 99. Không gửi `VNPAY_HASH_SECRET`, SMTP password hoặc URL thanh toán đã ký. Mã 99 chung chưa đủ để xác định lỗi cấu hình merchant hay lỗi bên trong Sandbox.
+5. Nếu hỗ trợ xác nhận cần sửa merchant/secret, sửa **`.env` gốc tại `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET`** bằng đúng giá trị họ cấp; không đổi các giá trị này chỉ dựa vào mã 99. Sau thay đổi cấu hình mới tạo lại container Payment/Order. Không tự sửa SQL gán PAID/FAILED.
+
+Nguồn: [tham số và checksum QueryDr](https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr%26refund.html), [bảng mã lỗi VNPAY](https://sandbox.vnpayment.vn/apis/docs/bang-ma-loi/).
+
+
+### Mẫu nội dung gửi hỗ trợ VNPAY cho lỗi QueryDr 99
+
+Liên hệ qua kênh hỗ trợ merchant trong email đăng ký hoặc [trang liên hệ VNPAY Sandbox](https://sandbox.vnpayment.vn/apis/contact/). Chưa gửi bất kỳ tin nhắn nào thay bạn. Điền mã merchant từ `.env`, dòng `VNPAY_TMN_CODE`; giữ nguyên các thông tin giao dịch dưới đây nếu hỏi về đơn trong ảnh ngày 28/11/2026.
+
+```text
+Tiêu đề: Sandbox QueryDr trả 99 / Unexpected error dù thanh toán đã thành công
+
+Mã merchant (TmnCode): [điền VNPAY_TMN_CODE, không gửi HashSecret]
+Môi trường: VNPAY Sandbox, API 2.1.0
+API POST: https://sandbox.vnpayment.vn/merchant_webapi/api/transaction
+Content-Type: application/json
+Command: querydr
+Mã giao dịch VNPAY: 15752466
+Mã tham chiếu merchant (vnp_TxnRef): bef63a953a054d16b03688925efe9b33
+vnp_TransactionDate: 20261128213024 (GMT+7, đúng vnp_CreateDate khi thanh toán)
+Thời điểm thanh toán VNPAY ghi nhận: 21:31:17 ngày 28/11/2026
+Số tiền: 690.000 VND; số tiền giao thức vnp_Amount=69000000
+Kết quả thanh toán đã nhận: ResponseCode=00, TransactionStatus=00
+Truy vấn khoảng 21:32–21:37 ngày 28/11/2026 (GMT+7):
+HTTP 200; {"vnp_ResponseCode":"99","vnp_Message":"Unexpected error"}
+Không có kết quả giao dịch hoặc chữ ký trong phản hồi QueryDr này.
+
+Nhờ kiểm tra quyền/cấu hình API QueryDr của merchant và lỗi xử lý bên Sandbox.
+Xin cung cấp request mẫu đúng với merchant này nếu có yêu cầu đặc thù.
+```
+
+Lần điều tra bổ sung: giao dịch cũ 15752425 thử IP công khai của máy chủ vẫn trả 99; giao dịch 15752466 thử Request ID dạng số vẫn trả 99. Mỗi thử nghiệm chỉ thay một thông số và tuân thủ khoảng cách truy vấn; không dùng phản hồi này để sửa trạng thái thanh toán. Hai thử nghiệm chưa đủ để xác định nguyên nhân nội bộ của Sandbox. Không tiếp tục đổi secret, sửa SQL hoặc gửi thanh toán mới để thử đối soát đơn đã PAID.

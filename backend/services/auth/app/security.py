@@ -18,12 +18,25 @@ def issue_token(user_id: UUID, role: str, session_id: UUID | None = None) -> tup
     try:
         lifetime = int(os.getenv("ACCESS_TOKEN_MINUTES", "30"))
     except ValueError as error:
-        raise HTTPException(status_code=503, detail="Access token lifetime is not configured correctly") from error
+        raise HTTPException(
+            status_code=503, detail="Access token lifetime is not configured correctly"
+        ) from error
     if not 1 <= lifetime <= 60:
-        raise HTTPException(status_code=503, detail="Access token lifetime must be between 1 and 60 minutes")
+        raise HTTPException(
+            status_code=503, detail="Access token lifetime must be between 1 and 60 minutes"
+        )
     now = int(datetime.now(timezone.utc).timestamp())
-    token = jwt.encode({
-        "sub": str(user_id), "role": role, "jti": str(session_id) if session_id else None, "iat": now, "exp": now + lifetime * 60,
-        "iss": issuer, "aud": audience,
-    }, key, algorithm="HS256")
+    token = jwt.encode(
+        {
+            "sub": str(user_id),
+            "role": role,
+            "jti": str(session_id) if session_id else None,
+            "iat": now,
+            "exp": now + lifetime * 60,
+            "iss": issuer,
+            "aud": audience,
+        },
+        key,
+        algorithm="HS256",
+    )
     return token, lifetime * 60

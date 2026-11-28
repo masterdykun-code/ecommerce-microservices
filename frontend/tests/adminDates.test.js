@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fromVietnamInput, periodLabel, reportRange, vietnamInput, vietnamToday } from '../src/lib/adminDates.js';
+import {
+  fromVietnamInput,
+  periodLabel,
+  reportRange,
+  vietnamInput,
+  vietnamToday,
+} from '../src/lib/adminDates.js';
 
 test('report date uses the store timezone at the UTC midnight boundary', () => {
   assert.equal(vietnamToday(new Date('2026-11-15T16:59:59Z')), '2026-11-15');

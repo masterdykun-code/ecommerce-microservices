@@ -48,6 +48,6 @@ def test_admin_audit_retains_deleted_target_and_hides_from_customer(client, test
     product = client.post('/products',json={'name':'Audited product','price':'100','stock':1}).json()
     assert client.delete(f"/products/{product['id']}").status_code == 204
     history = client.get('/products/admin/audit').json()
-    assert {item['action'] for item in history} == {'PRODUCT_CREATED','PRODUCT_DELETED'}
+    assert {item['action'] for item in history} == {'PRODUCT_CREATED','PRODUCT_ARCHIVED'}
     assert all(item['target_id'] == str(product['id']) for item in history)
     assert client.get('/products/admin/audit',headers=authorization(uuid4())).status_code == 403

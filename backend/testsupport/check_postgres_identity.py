@@ -62,14 +62,6 @@ try:
         from commerce_security import Principal
         from fastapi.security import HTTPAuthorizationCredentials
         from datetime import date
-        from app.phone import request_phone_code, verify_phone
-        from app.models import PhoneChallenge
-        from app.schemas import PhoneRequest, PhoneVerifyRequest
-        os.environ['SMS_BACKEND'],os.environ['APP_ENV']='local','development'
-        sent=request_phone_code(PhoneRequest(phone='0912345678'),user,db)
-        code=db.get(PhoneChallenge,user.id).test_code
-        user=verify_phone(PhoneVerifyRequest(phone=sent['phone'],challenge_id=sent['challenge_id'],code=code),user,db)
-        assert user.is_phone_verified and user.phone_verification_method=='local'
         profile = update_profile(ProfileUpdate(full_name='PostgreSQL Profile',phone='+84 912 345 678',date_of_birth='2000-01-02',address='123 Nguyen Trai',city='Ho Chi Minh'),
             credentials=HTTPAuthorizationCredentials(scheme='Bearer',credentials=new_token),principal=Principal(user.id,'customer'),session=db)
         assert profile.phone == '+84912345678' and profile.date_of_birth == date(2000,1,2)

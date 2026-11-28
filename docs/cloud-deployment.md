@@ -2,7 +2,7 @@
 
 ## Chuẩn bị máy và thông tin bên ngoài
 
-Làm lần lượt theo [các cấu hình thủ công](manual-cloud-setup.md): VM/DNS, `.env`, Google origins, SMTP/Twilio, GitHub Environment/SSH và registry. Dùng Compose plugin từ 2.24.4 để hỗ trợ `!reset` trong release override. Không công khai cổng PostgreSQL/backend hoặc dùng `compose.debug.yml` trên Internet.
+Làm lần lượt theo [các cấu hình thủ công](manual-cloud-setup.md): VM/DNS, `.env`, Google origins, SMTP, GitHub Environment/SSH và registry. Dùng Compose plugin từ 2.24.4 để hỗ trợ `!reset` trong release override. Không công khai cổng PostgreSQL/backend hoặc dùng `compose.debug.yml` trên Internet.
 
 Cloud dùng Caddy ở 80/443 → Nginx → các service. Caddy cấp/gia hạn chứng chỉ, chuyển HTTP sang HTTPS và lưu chứng chỉ trong volume `caddy_data`. Cloud override bật cookie Secure và APP_ENV production; Nginx chỉ tin header IP/giao thức của peer trong subnet backend đã cấu hình. Không tin trực tiếp header proxy từ Internet. Nếu thêm CDN/load balancer bên ngoài Caddy, cần cấu hình chuỗi trusted proxy theo hạ tầng mới.
 
@@ -55,6 +55,6 @@ Giữ ứng dụng dừng tới khi cả sáu database và ảnh đã được p
 
 Mô hình hiện tại phù hợp trình diễn microservices trên một VM: service/database tách quyền sở hữu, HTTP nội bộ, phục hồi intent, giới hạn tài nguyên, telemetry, CI và release. Scale hai replica Catalog trên một host chia sẻ PostgreSQL và volume ảnh; mất VM vẫn làm toàn bộ hệ thống ngừng. Chưa có autoscaling nhiều host, PostgreSQL HA/PITR, distributed tracing hoàn chỉnh hoặc broker/DLQ.
 
-Payment vẫn mô phỏng, chưa thu tiền thật, không có provider webhook/hoàn tiền. SMTP, SMS thật, chứng chỉ public, GitHub Actions từ xa và S3 chỉ được xác nhận sau khi bạn điền cấu hình và chạy theo checklist. Xem [kết quả thực tế](implementation-verification.md) để phân biệt phần đã kiểm chứng local.
+Payment vẫn mô phỏng, chưa thu tiền thật, không có provider webhook/hoàn tiền. SMTP thật, chứng chỉ public, GitHub Actions từ xa và S3 chỉ được xác nhận sau khi bạn điền cấu hình và chạy theo checklist. Xem [kết quả thực tế](implementation-verification.md) để phân biệt phần đã kiểm chứng local.
 
 Tài liệu kỹ thuật: [Docker Compose production](https://docs.docker.com/compose/how-tos/production/), [Caddy Automatic HTTPS](https://caddyserver.com/docs/automatic-https), [GitHub container publishing](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images).

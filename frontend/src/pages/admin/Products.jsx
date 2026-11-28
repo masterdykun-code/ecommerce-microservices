@@ -1,50 +1,208 @@
-import { useState } from 'react';
-import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Archive, Pencil, Plus, RefreshCw, RotateCcw } from 'lucide-react';
 import { useStore } from '../../Store';
-import { errorText, request } from '../../lib/api';
-import { CATEGORIES, money } from '../../lib/format';
-import { Button, Dialog, EmptyState, ProductImage } from '../../components/UI';
+import { request, errorText } from '../../lib/api';
+import { money } from '../../lib/format';
+import { Button, Dialog, ProductImage } from '../../components/UI';
+import ProductEditor from '../../components/ProductEditor';
 
 export default function Products() {
   const store = useStore();
-  const [editing, setEditing] = useState(null), [deleting, setDeleting] = useState(null), [busy, setBusy] = useState(false), [error, setError] = useState('');
-
-  const [imageUrl, setImageUrl] = useState(''), [uploading, setUploading] = useState(false);
-  function beginEdit(product) { setEditing(product); setImageUrl(product.image_url || ''); setError(''); }
-  async function upload(event) {
-    const file = event.target.files?.[0]; if (!file) return;
-    setUploading(true); setError('');
-    try { const body = new FormData(); body.append('file', file); const result = await request('/products/media', { method: 'POST', token: store.session.token, body }); setImageUrl(result.image_url); }
-    catch (failure) { setError(errorText(failure)); }
-    finally { setUploading(false); event.target.value = ''; }
-  }
-  if (!store.session || store.session.user.role !== 'admin') return <main className="shell"><EmptyState title="Góc này dành cho người chăm cửa hàng." action={<Link className="button button-primary" to="/">Về cửa hàng</Link>}>Bạn cần tài khoản quản trị để quản lý sản phẩm.</EmptyState></main>;
-  const products = store.products.filter(item => !item.is_sample);
-  async function submit(event) {
-    event.preventDefault(); setBusy(true); setError('');
-    const form = new FormData(event.currentTarget);
-    const payload = { name: String(form.get('name')).trim(), category: String(form.get('category')), description: String(form.get('description')).trim() || null,
-      price: String(form.get('price')), stock: Number(form.get('stock')), image_url: String(form.get('image_url')).trim() || null };
-    if (editing.id) {
-      for (const field of Object.keys(payload)) {
-        if (String(payload[field] ?? '') === String(editing[field] ?? '')) delete payload[field];
+  const [products, setProducts] = useState([]),
+    [filter, setFilter] = useState('all');
+  const [editing, setEditing] = useState(null),
+    [changing, setChanging] = useState(null);
+  const [loading, setLoading] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const load = useCallback(
+    async (signal) => {
+      setLoading(true);
+      setError('');
+      try {
+        const rows = [];
+        for (let offset = 0; ; offset += 100) {
+          const page = await request(`/products/admin/list?offset=${offset}&limit=100`, {
+            token: store.session.token,
+            signal,
+          });
+          rows.push(...page);
+          if (page.length < 100) break;
+        }
+        if (!signal?.aborted) setProducts(rows);
+      } catch (failure) {
+        if (!signal?.aborted) setError(errorText(failure));
+      } finally {
+        if (!signal?.aborted) setLoading(false);
       }
-      if ('stock' in payload) payload.expected_stock_version = editing.stock_version;
-      if (!Object.keys(payload).length) { setBusy(false); setEditing(null); return; }
+    },
+    [store.session.token],
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+  function saved() {
+    setEditing(null);
+    load();
+    store.refreshProducts();
+    store.notify('Đã lưu sản phẩm.');
+  }
+  async function changeAvailability() {
+    setBusy(true);
+    setError('');
+    try {
+      await request(`/products/${changing.id}`, {
+        method: changing.is_active ? 'DELETE' : 'PATCH',
+        token: store.session.token,
+        ...(changing.is_active ? {} : { body: { is_active: true } }),
+      });
+      setChanging(null);
+      load();
+      store.refreshProducts();
+      store.notify(
+        changing.is_active === false ? 'Sản phẩm đã được mở bán lại.' : 'Sản phẩm đã ngừng bán.',
+      );
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
     }
-    try { await request(editing.id ? `/products/${editing.id}` : '/products', { method: editing.id ? 'PATCH' : 'POST', token: store.session.token, body: payload }); setEditing(null); store.refreshProducts(); store.notify('Đã lưu thông tin sản phẩm.'); }
-    catch (error) { setError(errorText(error)); }
-    finally { setBusy(false); }
   }
-  async function remove() {
-    setBusy(true); setError('');
-    try { await request(`/products/${deleting.id}`, { method: 'DELETE', token: store.session.token }); setDeleting(null); store.refreshProducts(); store.notify('Đã xóa sản phẩm.'); }
-    catch (error) { setError(errorText(error)); }
-    finally { setBusy(false); }
-  }
-  return <section className="admin-products"><div className="section-heading"><div><p className="eyebrow">CHĂM CHÚT CỬA HÀNG</p><h1>Quản lý sản phẩm</h1><p className="muted">{products.length} sản phẩm trong cửa hàng</p></div><Button onClick={() => beginEdit({})}><Plus size={17}/>Thêm sản phẩm</Button></div><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Sản phẩm</th><th>Danh mục</th><th>Giá bán</th><th>Tồn kho</th><th><span className="sr-only">Thao tác</span></th></tr></thead><tbody>{products.map(product => <tr key={product.id}><td><div className="admin-product"><ProductImage product={product}/><span>{product.name}<small>#{product.id}</small></span></div></td><td>{product.category}</td><td>{money(product.price)}</td><td>{product.stock}</td><td><div className="table-actions"><button className="icon-button" aria-label={`Sửa ${product.name}`} onClick={() => beginEdit(product)}><Pencil size={16}/></button><button className="icon-button" aria-label={`Xóa ${product.name}`} onClick={() => { setDeleting(product); setError(''); }}><Trash2 size={16}/></button></div></td></tr>)}</tbody></table>{!products.length && <p className="admin-empty">Cửa hàng chưa có sản phẩm. Thêm lựa chọn đầu tiên cho Mộc nhé.</p>}</div>
-    {editing && <Dialog title={editing.id ? 'Chăm chút lại món đồ' : 'Một lựa chọn mới cho cửa hàng'} onClose={() => setEditing(null)} className="admin-dialog"><form className="form-stack" onSubmit={submit}><label>Tên sản phẩm<input name="name" required maxLength={200} defaultValue={editing.name}/></label><div className="form-columns"><label>Danh mục<select name="category" defaultValue={editing.category || CATEGORIES[0]}>{[...new Set([...CATEGORIES, 'Khác', editing.category].filter(Boolean))].map(category => <option key={category}>{category}</option>)}</select></label><label>Tồn kho<input name="stock" type="number" min={0} max={2147483647} step={1} required defaultValue={editing.stock ?? 0}/></label></div><label>Giá bán (VND)<input name="price" type="number" min="0.01" max="9999999999.99" step="0.01" required defaultValue={editing.price}/></label><label>Ảnh sản phẩm<input name="image_url" value={imageUrl} onChange={event => setImageUrl(event.target.value)} placeholder="https://… hoặc /images/mug.jpg" maxLength={2000}/></label><label>Tải ảnh từ máy<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || uploading} onChange={upload}/><small>JPEG, PNG hoặc WebP · tối đa 5 MiB</small></label>{imageUrl && <img className="upload-preview" src={imageUrl} alt="Ảnh sản phẩm xem trước"/>}{uploading && <p role="status">Đang tải ảnh…</p>}<label>Mô tả<textarea name="description" rows={4} maxLength={5000} defaultValue={editing.description || ''}/></label>{error && <p className="form-error" role="alert">{error}</p>}<Button busy={busy || uploading} type="submit" className="full-width">Lưu sản phẩm</Button></form></Dialog>}
-    {deleting && <Dialog title="Xóa món đồ này?" onClose={() => setDeleting(null)}><p className="dialog-description">“{deleting.name}” sẽ không còn xuất hiện trong cửa hàng.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><Button variant="outline" onClick={() => setDeleting(null)}>Giữ lại</Button><Button busy={busy} onClick={remove}>Xóa sản phẩm</Button></div></Dialog>}
-  </section>;
+  const shown = products.filter(
+    (item) => filter === 'all' || (filter === 'active' ? item.is_active : !item.is_active),
+  );
+  return (
+    <section className="admin-products">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">QUẢN LÝ CỬA HÀNG</p>
+          <h1>Sản phẩm</h1>
+          <p className="muted">
+            {products.filter((p) => p.is_active).length} đang bán ·{' '}
+            {products.filter((p) => !p.is_active).length} đã ngừng
+          </p>
+        </div>
+        <Button onClick={() => setEditing({})}>
+          <Plus size={17} />
+          Thêm sản phẩm
+        </Button>
+      </div>
+      <div className="admin-product-toolbar">
+        <label>
+          Hiển thị
+          <select value={filter} onChange={(event) => setFilter(event.target.value)}>
+            <option value="all">Tất cả sản phẩm</option>
+            <option value="active">Đang bán</option>
+            <option value="inactive">Đã ngừng bán</option>
+          </select>
+        </label>
+        <Button variant="outline" busy={loading} onClick={() => load()}>
+          <RefreshCw size={15} />
+          Làm mới
+        </Button>
+      </div>
+      {error && !changing && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Sản phẩm / SKU</th>
+              <th>Danh mục</th>
+              <th>Giá bán</th>
+              <th>Tồn kho</th>
+              <th>Trạng thái</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((product) => (
+              <tr key={product.id}>
+                <td>
+                  <div className="admin-product">
+                    <ProductImage product={product} />
+                    <span>
+                      {product.name}
+                      <small>{product.sku}</small>
+                    </span>
+                  </div>
+                </td>
+                <td>{product.category}</td>
+                <td>{money(product.price)}</td>
+                <td>{product.stock}</td>
+                <td>
+                  <span
+                    className={'status-tag status-' + (product.is_active ? 'success' : 'muted')}
+                  >
+                    {product.is_active ? 'Đang bán' : 'Ngừng bán'}
+                  </span>
+                </td>
+                <td>
+                  <div className="table-actions">
+                    <button
+                      className="icon-button"
+                      aria-label={'Sửa ' + product.name}
+                      onClick={() => setEditing(product)}
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    <button
+                      className="icon-button"
+                      aria-label={(product.is_active ? 'Ngừng bán ' : 'Bán lại ') + product.name}
+                      onClick={() => {
+                        setChanging(product);
+                        setError('');
+                      }}
+                    >
+                      {product.is_active ? <Archive size={16} /> : <RotateCcw size={16} />}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!shown.length && !loading && <p className="admin-empty">Chưa có sản phẩm phù hợp.</p>}
+      </div>
+      {editing && (
+        <ProductEditor
+          product={editing}
+          token={store.session.token}
+          onClose={() => setEditing(null)}
+          onSaved={saved}
+        />
+      )}
+      {changing && (
+        <Dialog
+          title={changing.is_active ? 'Ngừng bán sản phẩm?' : 'Mở bán lại sản phẩm?'}
+          onClose={() => setChanging(null)}
+        >
+          <p className="dialog-description">
+            {changing.name}
+            {changing.is_active
+              ? ' sẽ được ẩn khỏi danh sách bán. Thông tin trong đơn hàng cũ vẫn được giữ.'
+              : ' sẽ xuất hiện lại trong cửa hàng.'}
+          </p>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="dialog-actions">
+            <Button variant="outline" onClick={() => setChanging(null)}>
+              Quay lại
+            </Button>
+            <Button busy={busy} onClick={changeAvailability}>
+              {changing.is_active ? 'Ngừng bán' : 'Mở bán lại'}
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </section>
+  );
 }

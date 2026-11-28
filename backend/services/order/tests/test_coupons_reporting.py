@@ -155,7 +155,7 @@ def test_revenue_uses_local_paid_time_not_created_or_http_status(client, session
         insert_order(session, datetime(2026, 11, 15, 16, 59, 59, tzinfo=timezone.utc), total="999", discount="0")
         insert_order(session, datetime(2026, 11, 15, 17, tzinfo=timezone.utc))
         insert_order(session, datetime(2026, 11, 16, 10, tzinfo=timezone.utc), total="100", discount="0", status="PAYMENT_CONFIRMING")
-        insert_order(session, datetime(2026, 11, 16, 10, tzinfo=timezone.utc), total="100", discount="0", payment_status="FAILED")
+        insert_order(session, datetime(2026, 11, 16, 10, tzinfo=timezone.utc), total="100", discount="0", status="PAYMENT_FAILED", payment_status="FAILED")
     response = client.get("/orders/admin/revenue", headers=ADMIN, params={"start_date": "2026-11-16", "end_date": "2026-11-18"})
     assert response.status_code == 200, response.text
     report = response.json()

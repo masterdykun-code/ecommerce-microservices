@@ -1,9 +1,13 @@
 """SMTP delivery; no code is ever returned by the API or written to logs."""
+
 import os
 import smtplib
 import ssl
 from email.message import EmailMessage
+from email.utils import formataddr, parseaddr
 from fastapi import HTTPException
+
+from .email_templates import render_code_email
 
 
 def mail_settings():
@@ -14,12 +18,25 @@ def mail_settings():
     return host, sender
 
 
+def delivery_mode():
+    # This is public delivery context, never SMTP credentials or a verification code.
+    local = (
+        os.getenv("APP_ENV", "development") == "development"
+        and os.getenv("SMTP_HOST", "").lower() == "mailpit"
+    )
+    return "local" if local else "email"
+
+
 def send_code(email: str, code: str, purpose: str):
     host, sender = mail_settings()
+    content = render_code_email(email, code, purpose)
     message = EmailMessage()
-    message["From"], message["To"] = sender, email
-    message["Subject"] = "Mộc · " + ("Đặt lại mật khẩu" if purpose == "reset" else "Xác thực email")
-    message.set_content(f"Mã xác nhận của bạn: {code}\nMã có hiệu lực 10 phút và chỉ dùng một lần. Không chia sẻ mã này.\nNếu bạn không yêu cầu, hãy bỏ qua email này.")
+    display_name, address = parseaddr(sender)
+    message["From"] = sender if display_name else formataddr(("Mộc", address))
+    message["To"] = email
+    message["Subject"] = content.subject
+    message.set_content(content.text)
+    message.add_alternative(content.html, subtype="html")
     implicit = os.getenv("SMTP_SSL", "false").lower() == "true"
     starttls = os.getenv("SMTP_STARTTLS", "true").lower() == "true"
     try:

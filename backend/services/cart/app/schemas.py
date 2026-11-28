@@ -25,6 +25,7 @@ class CartRead(BaseModel):
 
 
 class CatalogProduct(BaseModel):
+    is_active: bool = True
     model_config = ConfigDict(extra="ignore")
 
     id: int = Field(gt=0)
@@ -74,4 +75,4 @@ class CartCompletionRead(BaseModel):
     order_id: UUID
     customer_id: UUID
     status: str
-    removed_items: list[dict[str,int]]
+    removed_items: list[dict[str, int]]

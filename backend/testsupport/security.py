@@ -18,9 +18,10 @@ def security_environment(monkeypatch):
     monkeypatch.setenv("ACCESS_TOKEN_MINUTES", "30")
     monkeypatch.setenv("EMAIL_VERIFICATION_REQUIRED", "false")
     monkeypatch.setenv("REQUIRE_SHIPPING_ADDRESS", "false")
-    monkeypatch.setenv("REQUIRE_VERIFIED_PHONE", "false")
-    monkeypatch.setenv("SMS_BACKEND", "local")
+    monkeypatch.setenv("REQUIRE_ACCOUNT_PHONE", "false")
     monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("PAYMENT_PROVIDER", "mock")
+    monkeypatch.setenv("ORDER_EMAIL_ENABLED", "false")
     monkeypatch.delenv("AUTH_SESSION_CHECK_URL", raising=False)
 
 

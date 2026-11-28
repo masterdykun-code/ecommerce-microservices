@@ -46,24 +46,178 @@ Nếu push yêu cầu đăng nhập, hoàn tất đăng nhập GitHub qua cửa 
 
 ## 2. VM, DNS và tường lửa
 
-| Vị trí | Nội dung cần bổ sung | Cách kiểm tra |
-|---|---|---|
-| Nhà cung cấp cloud | Một Linux VM, ghi lại region, số vCPU, RAM, dung lượng và chi phí thực tế | `docker info`, `free -h`, `df -h` trên VM |
-| DNS của tên miền | Bản ghi A cho `<shop-domain>` trỏ tới public IPv4 của VM; chỉ thêm AAAA nếu IPv6 hoạt động | `nslookup <shop-domain>` |
-| Security group/firewall | Mở 80/443; giới hạn SSH tới địa chỉ quản trị hoặc runner phù hợp. Giữ 5432, 8000–8006, 3000, 9090, 9093 kín | Kiểm tra từ máy bên ngoài VM |
-| VM | Docker Engine và Compose plugin **>= 2.24.4**, Python 3, Git; tài khoản triển khai ví dụ `ecommerce` | `docker version`, `docker compose version`, `python3 --version` |
-| VM | Clone nhánh develop vào `/opt/ecommerce-microservices`; user triển khai có quyền thư mục và Docker | `git branch --show-current`, `docker ps` dưới đúng user |
+Nếu chưa có VM/tên miền và ưu tiên miễn phí, có thể bắt đầu bằng **AWS Free plan dùng credit + một subdomain DuckDNS miễn phí**. VM là máy Ubuntu trên cloud chạy Docker; DNS gắn tên web với IP máy đó; Security Group quy định cổng nào Internet được truy cập.
 
-Quyền Docker cho phép quản lý toàn bộ host; dùng tài khoản triển khai riêng. Khởi đầu có thể chọn 4 vCPU/8 GiB để có chỗ cho 6 PostgreSQL và monitoring; đây là cấu hình để thử nghiệm, phải điều chỉnh theo số đo VM của bạn. `compose.resources.yml` đặt giới hạn từng container, không đặt trước tổng tài nguyên host.
+Các thao tác tạo tài khoản, xác minh danh tính và tạo tài nguyên dưới đây do bạn thực hiện trong tài khoản riêng. Project trên máy chưa có kết nối tới tài khoản cloud của bạn. Chỉ cài phần mềm ở các bước Linux sau khi đã kết nối vào VM.
+
+### 2.1. Tạo tài khoản AWS và kiểm tra credit
+
+1. Mở [AWS Free Tier](https://aws.amazon.com/free/), bắt đầu tạo tài khoản và chọn **Free plan** nếu tài khoản được cung cấp lựa chọn này.
+2. Hoàn tất xác minh theo giao diện AWS. Không gửi thông tin thanh toán, mã xác minh hoặc khóa AWS vào chat/Git.
+3. Kiểm tra trang credit/chi phí của tài khoản trước khi tạo máy. Ưu đãi cho khách hàng mới hiện có 100 USD credit khởi tạo và có thể kiếm thêm tối đa 100 USD; Free plan có thời hạn tối đa 6 tháng hoặc đến khi hết credit. Ngày hết hạn của từng khoản credit cần đọc trực tiếp trong Console; ngày đó có thể khác thời hạn của account plan. Điều kiện thực tế nằm trong tài khoản của bạn, theo [AWS Free Tier FAQs](https://aws.amazon.com/free/free-tier-faqs/).
+4. Giữ Free plan cho bài demo. Nếu màn hình yêu cầu chuyển Paid plan để dùng cấu hình dự kiến, chưa chuyển gói khi chưa xem lại chi phí.
+
+**Free tier eligible không có nghĩa là VM chạy mãi miễn phí.** Máy và các tài nguyên liên quan vẫn tiêu hao credit. Xem mức giá dự kiến trong Console, chỉ bật máy trong thời gian cần làm bài và theo dõi credit. Stop máy không xóa ổ đĩa EBS; ổ đĩa vẫn có thể tiêu hao credit. Khi kết thúc môn học, sao lưu dữ liệu cần giữ trước khi dọn các tài nguyên không còn dùng.
+
+### 2.2. Tạo một VM Ubuntu trên EC2
+
+Mở AWS Console, tìm **EC2**, chọn Region định dùng; có thể bắt đầu ở Singapore nếu loại máy/credit của tài khoản hỗ trợ tại đó. Giữ cùng Region trong các bước sau. Vào **Instances → Launch instances** và điền:
+
+| Mục trên AWS | Giá trị cho project |
+|---|---|
+| Name | `ecommerce-demo` |
+| Application and OS Images | Ubuntu Server **24.04 LTS**, image chính thức của Canonical, không chọn Marketplace có phí phần mềm |
+| Architecture | **64-bit x86 / x86_64**, khớp image GHCR đang build trên runner x86 |
+| Instance type | **m7i-flex.large**, 2 vCPU / 8 GiB RAM, nếu Console cho dùng bằng credit trong Free plan |
+| Key pair | Create new key pair → tên `ecommerce-demo-key` → RSA → `.pem`; tải file và giữ riêng trên máy |
+| Network | Default VPC, subnet có Internet; **Auto-assign public IP: Enable** |
+| Firewall / Security group | Create security group, ví dụ `ecommerce-demo-sg`; các rule ở bước 2.3 |
+| Storage | Bắt đầu **40 GiB gp3** để chứa image Docker, 6 database và monitoring; xem chi phí ổ đĩa trong phần ước tính |
+| Number of instances | **1** |
+
+`m7i-flex.large` có 2 vCPU/8 GiB theo [thông số AWS](https://aws.amazon.com/ec2/instance-types/m7i/) và nằm trong danh sách instance eligible của ưu đãi mới ở [EC2 Free Tier](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html). Nếu không thấy loại này ở Region/tài khoản, cần chọn lại cấu hình sau khi kiểm tra quyền và chi phí; không mặc định đổi sang gói trả tiền.
+
+Đây là mức bắt đầu cho demo ít người dùng, chưa phải kết quả sizing trên VM thật. Chọn RAM 8 GiB vì stack có 6 PostgreSQL, 6 API, worker và monitoring; máy 1 GiB khó phù hợp với toàn bộ stack. Các container vẫn chia sẻ 2 vCPU; thử tải có thể cần thêm CPU/tối ưu. Chưa cần Load Balancer, RDS, Kubernetes hoặc NAT Gateway cho mô hình single VM này.
+
+Xem lại cấu hình/ước tính, chọn **Launch instance**. Chờ máy Running và các status check qua. Mở phần Details, ghi lại **Instance ID**, **Region** và **Public IPv4 address**. Không dùng Private IPv4 để trỏ DNS công khai.
+
+### 2.3. Mở đúng cổng ở Security Group
+
+EC2 → chọn instance → tab **Security** → bấm Security Group → **Edit inbound rules**. Đặt ba rule IPv4:
+
+| Type | Protocol / port | Source | Mục đích |
+|---|---|---|---|
+| SSH | TCP 22 | **My IP**, kết quả dạng `<IP-công-khai-máy-bạn>/32` | Chỉ bạn đăng nhập quản trị |
+| HTTP | TCP 80 | **Anywhere-IPv4**, `0.0.0.0/0` | Chuyển HTTP sang HTTPS và xác minh chứng chỉ |
+| HTTPS | TCP 443 | **Anywhere-IPv4**, `0.0.0.0/0` | Người dùng mở website HTTPS |
+
+Với lệnh SSH tới Public IPv4 của VM, Source SSH phải cho phép **IPv4** của mạng bạn. Nếu My IP tự điền một IPv6 như `2405:.../32`, thêm một rule SSH mới với Source Custom là IPv4 của bạn `/32`; rule IPv6 không cho phép kết nối IPv4. Có thể xem IPv4 hiện tại từ PowerShell bằng:
+
+```powershell
+(Invoke-RestMethod 'https://checkip.amazonaws.com').Trim()
+```
+
+Sau khi lưu, thử `Test-NetConnection <public-ip-vm> -Port 22`; chỉ khi `TcpTestSucceeded` là True mới chuyển sang kiểm tra xác thực key. `My IP` là IP công khai của mạng bạn đang dùng, không phải IP VM hoặc địa chỉ Wi-Fi nội bộ. Khi đổi mạng/đổi IP, sửa lại rule SSH. Giữ outbound mặc định để VM tải package/image và gọi Google/SMTP/SMS. Đây là cấu hình theo [AWS Security Group rules](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/security-group-rules-reference.html).
+
+Không thêm inbound cho PostgreSQL `5432`, API `8000–8006`, gateway debug `8080`, Grafana `3000`, Prometheus `9090`, Alertmanager `9093` hoặc Mailpit `8025`. Project để chúng ở Docker network/localhost. Trước mắt chưa cấu hình IPv6 hoặc thêm rule `::/0`.
+
+Security Group là tường lửa tại cloud. Ubuntu còn có thể có UFW, nhưng [Docker lưu ý cổng container publish có thể đi vòng qua rule UFW](https://docs.docker.com/engine/install/ubuntu/). Giữ đúng port binding của Compose và Security Group, không chỉ dựa vào UFW.
+
+Rule SSH `My IP` dùng để bạn thao tác từ máy cá nhân. GitHub-hosted runner có IP khác nên workflow deploy từ GitHub chưa thể SSH với rule này. Ở bước cấu hình CI/CD cần bố trí runner/đường kết nối quản trị phù hợp; không mở SSH cho toàn Internet để giải quyết tạm.
+
+### 2.4. Kết nối vào VM từ PowerShell trên máy bạn
+
+Giữ file `.pem` bên ngoài project, ví dụ trong Downloads hoặc thư mục SSH riêng. Thay đường dẫn bằng vị trí file thực tế và `PUBLIC_IP_VM` bằng Public IPv4 của EC2:
+
+```powershell
+$vmAddress = (Read-Host "Dan Public IPv4 address cua EC2").Trim()
+if ([string]::IsNullOrWhiteSpace($vmAddress)) { throw "Chua nhap IP VM." }
+$sshKeyPath = Join-Path $env:USERPROFILE 'Downloads\ecommerce-demo-key.pem'
+if (-not (Test-Path -LiteralPath $sshKeyPath)) { throw "Khong tim thay file key tai $sshKeyPath" }
+ssh -i "$sshKeyPath" "ubuntu@$vmAddress"
+```
+
+Dán cả khối lệnh; khi dòng đầu hỏi, nhập IP thật rồi nhấn Enter. Biến PowerShell chỉ tồn tại trong phiên terminal đang dùng; mở terminal mới cần nhập lại. Không dùng nguyên chữ `PUBLIC_IP_VM` làm địa chỉ kết nối.
+
+Lần đầu SSH hiển thị fingerprint. Đối chiếu host key qua thông tin/console AWS trước khi chấp nhận; không tắt kiểm tra host key. Nếu SSH báo timeout, kiểm tra IP public, instance đã chạy, và rule 22 có đúng My IP hiện tại. Nếu báo `Permission denied (publickey)`, kiểm tra username `ubuntu` và đúng key pair đã chọn lúc tạo máy.
+
+Nếu OpenSSH báo **UNPROTECTED PRIVATE KEY FILE / bad permissions**, sửa quyền của đúng file `.pem`: File Explorer → Properties → Security → Advanced → Disable inheritance, chỉ giữ quyền đọc cho tài khoản sở hữu key. Những nhóm khác, kể cả `CodexSandboxUsers`, không được có quyền đọc private key. Chỉ chỉnh file key, không thay quyền cả Downloads hoặc project. Hướng dẫn gốc: [AWS private-key permissions](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connection-prereqs-general.html).
+
+Khi kết nối thành công, terminal hiện prompt Ubuntu. Các lệnh bên dưới chạy **trong terminal VM**, không chạy ở PowerShell local:
 
 ```sh
+cat /etc/os-release
+uname -m
+free -h
+df -h
+```
+
+Kỳ vọng Ubuntu 24.04, `x86_64`, RAM khoảng 8 GiB và ổ đủ dung lượng. Ở đây vẫn chưa có website; mở IP bằng trình duyệt trước khi triển khai có thể chưa kết nối được.
+
+### 2.5. Cài Docker và chuẩn bị thư mục trên VM mới
+
+Các lệnh này dành cho **VM Ubuntu 24.04 mới**, theo [Docker Ubuntu install](https://docs.docker.com/engine/install/ubuntu/). Nếu VM đã có Docker/container đang chạy, kiểm tra trước khi thay nguồn package.
+
+```sh
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git python3 nano
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+sudo tee /etc/apt/sources.list.d/docker.sources > /dev/null <<'EOF'
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: noble
+Components: stable
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+sudo docker version
+sudo docker compose version
+```
+
+Compose phải từ **2.24.4 trở lên** để đọc release override của project. Không cài PostgreSQL, Python packages hoặc Node trực tiếp lên VM cho các service; chúng đã được đóng gói trong Docker image.
+
+Tạo user triển khai và thư mục riêng một lần trên VM mới:
+
+```sh
+sudo adduser --disabled-password --gecos "" ecommerce
+sudo usermod -aG docker ecommerce
+sudo install -d -m 0755 -o ecommerce -g ecommerce /opt/ecommerce-microservices
+sudo -iu ecommerce
+```
+
+Terminal sau `sudo -iu ecommerce` dùng user `ecommerce`. User này có quyền Docker, tương đương quyền quản trị host qua Docker; chỉ cấp cho tài khoản triển khai tin cậy. Chưa cấp SSH key cho user này ở bước 2; key riêng cho GitHub deploy cấu hình ở mục 4.
+
+```sh
+docker ps
 git clone --branch develop https://github.com/masterdykun-code/ecommerce-microservices.git /opt/ecommerce-microservices
 cd /opt/ecommerce-microservices
 python3 scripts/configure-secrets.py --init
 chmod 600 .env
 ```
 
-Chỉ dùng `--init` cho bản cài mới. Với database hiện có, giữ đúng `.env` cũ; thay riêng mật khẩu trong file không tự đổi mật khẩu role PostgreSQL.
+`docker ps` có thể chưa có container, nhưng không được báo permission denied. `--init` chỉ dùng cho bản cài mới chưa có `.env`; với database hiện có, giữ đúng `.env` cũ. Clone lấy mã nguồn, không lấy database/ảnh upload/secrets đang có ở máy Windows. Chưa chạy `release.py` hoặc `docker compose up` cho cloud ở bước này vì còn cấu hình SMTP/SMS và domain.
+
+### 2.6. Tạo tên web miễn phí và trỏ tới VM
+
+Dùng [DuckDNS](https://www.duckdns.org/) để có subdomain miễn phí, ví dụ `moc-duy-demo.duckdns.org`; tên ví dụ có thể đã có người dùng, chọn một tên còn trống. Đây là subdomain của nhà cung cấp, không phải tên miền riêng bạn mua.
+
+1. Đăng nhập DuckDNS bằng một phương thức trang đang hỗ trợ.
+2. Tạo subdomain còn trống.
+3. Điền **Public IPv4** của EC2 vào IP của subdomain, rồi lưu/cập nhật. Không để DuckDNS tự lấy IP mạng nhà của bạn làm IP đích.
+4. Giữ token DuckDNS riêng tư. Cấu hình hiện tại dùng chứng chỉ HTTP/TLS challenge của Caddy, không cần đưa token DuckDNS vào source hoặc `.env`.
+5. Trên **PowerShell local**, kiểm tra:
+
+```powershell
+nslookup moc-duy-demo.duckdns.org
+Test-NetConnection PUBLIC_IP_VM -Port 22
+```
+
+Thay hostname/IP bằng giá trị thật. DNS cần trả về IP VM. Có thể phải đợi cache DNS cập nhật. Cổng 80/443 chỉ kiểm tra kết nối TCP có ý nghĩa sau khi Caddy đã chạy; mở Security Group không tự tạo web server.
+
+EC2 public IP tự cấp có thể đổi sau Stop/Start. Với demo, cập nhật DuckDNS và `VM_HOST` sau mỗi lần IP đổi. Nếu cần IP cố định, có thể cấp Elastic IP sau khi xem chi phí; chưa cần cho bước đầu. Không thêm bản ghi IPv6/AAAA khi chưa thiết lập và kiểm tra IPv6.
+
+Trên **VM**, mở file cấu hình bằng `nano /opt/ecommerce-microservices/.env` (cài nano nếu image chưa có) và điền vào các dòng sẵn có, không tạo khóa trùng:
+
+```dotenv
+DOMAIN=moc-duy-demo.duckdns.org
+ACME_EMAIL=your-real-email@example.com
+```
+
+Thay cả hostname lẫn email bằng giá trị thật. `DOMAIN` chỉ có hostname, không có `https://` hoặc dấu `/`. Sau khi hoàn tất cấu hình còn lại và triển khai, Caddy cần DNS đúng cùng port 80/443 tới VM để cấp HTTPS; xem [Caddy HTTPS quick-start](https://caddyserver.com/docs/quick-starts/https).
+
+### 2.7. Điều kiện hoàn thành bước 2
+
+- Có một EC2 Running, ghi được Region/Instance ID/Public IPv4 và biết số credit còn lại.
+- SSH từ máy cá nhân vào đúng VM được; Ubuntu/x86_64/RAM/disk khớp cấu hình.
+- Security Group chỉ mở 22 từ My IP, 80/443 từ Internet cho phần inbound đang dùng.
+- Docker/Compose chạy được, user `ecommerce` đọc repo tại `/opt/ecommerce-microservices` và đã có `.env` riêng trên VM.
+- Subdomain DuckDNS trả về đúng Public IPv4; `DOMAIN`/`ACME_EMAIL` trong `.env` VM là giá trị thật.
+
+Có thể cung cấp **Region, Public IPv4, loại máy và hostname** để kiểm tra bước tiếp theo. Không gửi file `.pem`, mã xác minh, token cloud/DuckDNS hoặc nội dung `.env`. Việc đăng nhập Google, email/SMS thật, HTTPS hoạt động và GitHub deploy sẽ được xác minh ở các mục sau.
 
 ## 3. Nội dung điền trong .env trên VM
 

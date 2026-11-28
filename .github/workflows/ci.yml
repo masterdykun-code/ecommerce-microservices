@@ -71,7 +71,10 @@ jobs:
       - run: echo "$RUNNER_TEMP/nginx/sbin" >> "$GITHUB_PATH"
       - run: npm ci && npm run build && npx playwright install --with-deps chromium
         working-directory: frontend
-      - run: python -m pytest gateway/tests backend/services/order/tests/test_interservice.py -q
+      - name: Test Nginx gateway in its own process
+        run: python -m pytest gateway/tests -q
+      - name: Test inter-service HTTP in its own process
+        run: python -m pytest backend/services/order/tests/test_interservice.py -q
       - run: python -m pytest frontend/tests/test_browser.py -q -s
       - if: failure()
         uses: actions/upload-artifact@v4

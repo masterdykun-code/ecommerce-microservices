@@ -1,5 +1,16 @@
 # Kiểm chứng tính năng và triển khai
 
+## Chuẩn bị VM ngày 28/11/2026
+
+Đã kết nối SSH bằng host key được lưu và kiểm tra StrictHostKeyChecking. Lỗi mạng được xác định ở rule SSH cho phép IPv6 trong khi client dùng Public IPv4; lỗi OpenSSH tiếp theo được xử lý bằng cách tắt quyền kế thừa và chỉ giữ quyền đọc key cho chủ sở hữu trên đúng file `.pem` Windows. Key và backup metadata quyền nằm ngoài phần mã nguồn được commit.
+
+Máy thực tế là Ubuntu 24.04.5 LTS x86_64, hệ điều hành nhận khoảng 7,6 GiB RAM, root filesystem 38 GiB. Đã cài Docker Engine **29.10.1**, Compose **v5.8.1**, bật Docker service, tạo user triển khai `ecommerce` và clone develop vào `/opt/ecommerce-microservices`. `.env` trên VM được sinh mới, quyền **0600**, owner `ecommerce`. Container `hello-world` đã chạy thành công và tự xóa sau test. User triển khai gọi `docker ps` được.
+
+VM chưa chạy stack thương mại điện tử; chưa có domain được cấu hình hoặc SMTP/SMS thật. User vẫn cần tạo subdomain DuckDNS và điền các thông tin ngoài hệ thống theo [hướng dẫn thủ công](manual-cloud-setup.md). Dữ liệu demo và secrets trên máy Windows không được tự sao chép sang VM.
+
+CI của commit `649d0ad` đã chạy trên GitHub: sáu job backend, frontend và Compose/PostgreSQL/monitoring/backup đều success. Job browser lỗi ở collection vì `gateway/tests/test_gateway.py` import `unused_port` từ module tên `conftest`, trong khi lệnh chung đã nạp conftest của Order. Đã tái hiện lỗi bằng lệnh collect chung; workflow được sửa để chạy Gateway và HTTP trong hai tiến trình độc lập, phù hợp cách chạy riêng các service của project. Sau sửa đã chạy riêng **59 test Gateway** và **20 test HTTP**, tất cả passed; actionlint exit 0. Theo dõi lượt CI sau sửa tại [GitHub Actions](https://github.com/masterdykun-code/ecommerce-microservices/actions).
+
+
 ## Kết quả bổ sung ngày 27/11/2026
 
 Các kiểm tra dưới đây chạy tại máy Windows với Docker Desktop Linux containers. Stack ứng dụng giữ volume hiện có; lab lỗi/tải có database/volume riêng. Kết quả local không thay cho số đo Linux Cloud VM.

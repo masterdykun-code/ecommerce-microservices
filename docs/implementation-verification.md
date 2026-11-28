@@ -11,6 +11,14 @@ VM chưa chạy stack thương mại điện tử; chưa có domain được c�
 CI của commit `649d0ad` đã chạy trên GitHub: sáu job backend, frontend và Compose/PostgreSQL/monitoring/backup đều success. Job browser lỗi ở collection vì `gateway/tests/test_gateway.py` import `unused_port` từ module tên `conftest`, trong khi lệnh chung đã nạp conftest của Order. Đã tái hiện lỗi bằng lệnh collect chung; workflow được sửa để chạy Gateway và HTTP trong hai tiến trình độc lập, phù hợp cách chạy riêng các service của project. Sau sửa đã chạy riêng **59 test Gateway** và **20 test HTTP**, tất cả passed; actionlint exit 0. Theo dõi lượt CI sau sửa tại [GitHub Actions](https://github.com/masterdykun-code/ecommerce-microservices/actions).
 
 
+### Kiểm tra Nginx CI trên Linux và kết nối nhà cung cấp
+
+Lượt CI sau khi tách collection đã chạy đến Nginx và phát hiện bản tự biên dịch thiếu `ngx_http_sub_module`, trong khi gateway dùng `sub_filter` để sửa URL OpenAPI. Installer đã bổ sung `--with-http_sub_module` và kiểm cấu hình Nginx ngay sau build. Đã chạy lại bằng user không đặc quyền trong container Linux sạch: **59 Gateway passed**, **20 HTTP passed**; Nginx module smoke config passed. Xem [module Nginx](https://nginx.org/en/docs/http/ngx_http_sub_module.html).
+
+Hostname DuckDNS đã được kiểm tra trỏ đúng Public IPv4 của VM, DOMAIN và email ACME đã ghi trong `.env` riêng. Người dùng chọn email/SMS thật. Đã chuẩn bị Gmail SMTP STARTTLS và Twilio mode trên VM. Kết nối STARTTLS tới Gmail thành công; HTTPS Twilio trả 401 khi chưa gửi credentials, xác nhận đường mạng/TLS tới API nhưng chưa xác minh tài khoản hoặc giao nhận SMS. Không có email/SMS nào được gửi trong các kiểm tra kết nối này.
+
+Để hoàn tất triển khai công khai còn cần Google App Password cho SMTP, Account SID/Auth Token/Verify Service SID của Twilio, và Authorized JavaScript origin cho hostname thật. Các vị trí/cách nhập được mô tả ở mục 3.1–3.3 trong [hướng dẫn thủ công](manual-cloud-setup.md). `.env` cloud nằm trên VM, tách với `.env` trên Windows.
+
 ## Kết quả bổ sung ngày 27/11/2026
 
 Các kiểm tra dưới đây chạy tại máy Windows với Docker Desktop Linux containers. Stack ứng dụng giữ volume hiện có; lab lỗi/tải có database/volume riêng. Kết quả local không thay cho số đo Linux Cloud VM.

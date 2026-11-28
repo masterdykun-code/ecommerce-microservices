@@ -252,6 +252,65 @@ Trong Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Cli
 - Luồng hiện tại dùng Google Identity Services ID token, không dùng authorization-code redirect. Không thêm một callback URL giả vào Authorized redirect URIs.
 - Cấu hình consent screen/test users nếu ứng dụng còn ở chế độ thử nghiệm. Kiểm tra đăng nhập bằng một tài khoản Google thật trên domain sau triển khai.
 
+### 3.1. Gmail SMTP khi chưa có dịch vụ email
+
+Đăng nhập tài khoản Gmail sẽ gửi thư, bật 2-Step Verification tại [Google Account Security](https://myaccount.google.com/security), sau đó mở [App passwords](https://myaccount.google.com/apppasswords). Tạo mật khẩu ứng dụng riêng cho `Moc Ecommerce`. Google chỉ cung cấp tính năng này cho tài khoản đủ điều kiện có 2-Step Verification; xem [hướng dẫn Google](https://support.google.com/accounts/answer/185833). Nếu không thấy mục đó, kiểm tra điều kiện tài khoản trong hướng dẫn thay vì dùng mật khẩu đăng nhập chính.
+
+Trên **VM**, chuyển sang user triển khai rồi mở file:
+
+```sh
+sudo -iu ecommerce
+cd /opt/ecommerce-microservices
+nano .env
+```
+
+Nếu terminal đã là `ecommerce`, chỉ cần hai lệnh `cd` và `nano`. File `.env` đang mở trong VS Code trên Windows không tự đồng bộ sang file trên VM.
+
+Điền/sửa các dòng có sẵn, thay email và mật khẩu mẫu bằng giá trị thật:
+
+```dotenv
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_FROM=your-email@gmail.com
+SMTP_USERNAME=your-email@gmail.com
+SMTP_PASSWORD=PASTE_GOOGLE_APP_PASSWORD_WITHOUT_SPACES
+SMTP_STARTTLS=true
+SMTP_SSL=false
+```
+
+App password là chuỗi 16 ký tự Google sinh; bỏ các dấu cách ngăn nhóm khi điền. Trong nano: Ctrl+O → Enter để lưu, Ctrl+X để thoát. Không đưa mật khẩu vào lệnh shell, Git hoặc chat. Gmail dùng port 587 với STARTTLS theo [tài liệu SMTP Google](https://developers.google.com/workspace/gmail/imap/imap-smtp). Giới hạn gửi thư của tài khoản vẫn áp dụng; không dùng tài khoản này để gửi hàng loạt ngoài phạm vi đồ án.
+
+### 3.2. Twilio Verify khi muốn SMS thật
+
+Tạo tài khoản tại [Twilio](https://www.twilio.com/try-twilio), hoàn tất xác minh theo Console, rồi mở sản phẩm **Verify**. Theo [Verify quickstarts](https://www.twilio.com/docs/verify/quickstarts), tạo Verify Service, ví dụ tên `Moc Ecommerce`, chọn SMS và lấy **Service SID bắt đầu VA**. Ở phần account credentials lấy **Account SID bắt đầu AC** và **Auth Token**.
+
+Với trial, cần xác minh số nhận thuộc quyền kiểm soát của bạn trong Console trước khi gửi OTP; xem [Try out Verify](https://www.twilio.com/docs/usage/trials/try-out-verify). Với số Việt Nam, kiểm tra **Verify → Settings → Geo permissions → Vietnam** và điều kiện áp dụng cho trial/tài khoản của bạn. Số đích dùng dạng E.164, ví dụ `+84901234567`. Không đảm bảo mọi số/quốc gia đều gửi được chỉ vì đã tạo tài khoản.
+
+Trong `.env` **trên VM**, điền:
+
+```dotenv
+APP_ENV=production
+SMS_BACKEND=twilio
+TWILIO_ACCOUNT_SID=AC_REPLACE_WITH_YOUR_REAL_ACCOUNT_SID
+TWILIO_AUTH_TOKEN=REPLACE_WITH_YOUR_REAL_AUTH_TOKEN
+TWILIO_VERIFY_SERVICE_SID=VA_REPLACE_WITH_YOUR_REAL_VERIFY_SERVICE_SID
+AUTH_COOKIE_SECURE=true
+```
+
+Các chuỗi `REPLACE...` là chỗ cần thay, không phải credentials hợp lệ. Token phải nhập riêng trong editor trên VM. Twilio có số dư/giới hạn trial riêng; kiểm tra [Verify pricing](https://www.twilio.com/en-us/verify/pricing) và phí quốc gia đích trước khi nâng cấp hoặc gửi nhiều mã. Credit AWS không dùng để thanh toán trực tiếp tài khoản Twilio.
+
+### 3.3. Kiểm tra trước khi phát hành
+
+Sau khi cấu hình SMTP/Twilio, chạy trên VM dưới user `ecommerce` tại thư mục project:
+
+```sh
+python3 scripts/preflight.py --cloud --monitoring
+```
+
+Lệnh kiểm tra cấu hình, không gửi email/SMS và không chứng minh thư/tin đã tới người nhận. Trước báo cáo phải kiểm tra tiếp luồng đăng ký/reset và xác minh số bằng tài khoản/số điện thoại thử của chính bạn. Các kiểm thử giả lập nhà cung cấp không thay cho bước giao nhận thật.
+
+Đăng nhập Google còn cần thêm `https://<hostname-thật-của-bạn>` vào **Authorized JavaScript origins** của OAuth Web client hiện có. Cấu hình Client ID trong `.env` không tự thay đổi origins bên Google Cloud Console.
+
 ## 4. GitHub Actions và SSH
 
 Tại GitHub repo → Settings → Environments, tạo environment **production**. Nếu gói GitHub hỗ trợ, đặt required reviewer và giới hạn deployment branch `develop`. Các workflow publish/deploy đã kiểm tra CI thành công đúng commit trên `develop`.

@@ -13,8 +13,11 @@ def main():
     with tempfile.TemporaryDirectory() as temporary:
         with tarfile.open(fileobj=io.BytesIO(data),mode='r:gz') as archive:archive.extractall(temporary,filter='data')
         source=next(Path(temporary).iterdir())
-        subprocess.run(['./configure','--prefix='+str(prefix),'--with-http_stub_status_module','--with-http_realip_module'],cwd=source,check=True)
+        subprocess.run(['./configure','--prefix='+str(prefix),'--with-http_stub_status_module','--with-http_realip_module','--with-http_sub_module'],cwd=source,check=True)
         subprocess.run(['make','-j2'],cwd=source,check=True)
         subprocess.run(['make','install'],cwd=source,check=True)
+        smoke=Path(temporary)/'module-check.conf'
+        smoke.write_text("events {}\nhttp { set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; server { listen 127.0.0.1:18080; sub_filter old new; } }\n",encoding='utf-8')
+        subprocess.run([str(prefix/'sbin/nginx'),'-t','-c',str(smoke)],check=True)
     print(prefix/'sbin/nginx')
 if __name__=='__main__':main()

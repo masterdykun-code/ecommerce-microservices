@@ -9,8 +9,14 @@ from testsupport.gateway import nginx_prefix, running_gateway
 
 @pytest.mark.parametrize("method,path,service", [
     ("POST", "/auth/register", "auth"), ("POST", "/auth/login", "auth"), ("GET", "/auth/me", "auth"),
+    ("POST", "/auth/email/request-code", "auth"), ("POST", "/auth/email/verify", "auth"),
+    ("POST", "/auth/password/request-code", "auth"), ("POST", "/auth/password/reset", "auth"), ("POST", "/auth/password/verify-code", "auth"), ("PATCH", "/auth/me", "auth"),
+    ("GET", "/auth/google/config", "auth"), ("POST", "/auth/google", "auth"), ("POST", "/auth/google/link", "auth"),
+    ("POST", "/auth/logout", "auth"), ("POST", "/auth/logout-all", "auth"),
+    ("POST", "/products/media", "product"), ("GET", "/orders/admin/list", "order"),
     ("GET", "/products?search=keyboard&limit=2", "product"),
     ("PATCH", "/products/42/stock", "product"),
+    ("POST", "/auth/phone/request-code", "auth"), ("POST", "/auth/phone/verify", "auth"), ("GET", "/auth/phone/test-message", "auth"),
     ("GET", "/cart", "cart"), ("PUT", "/cart/items/42", "cart"),
     ("POST", "/orders/checkout", "order"), ("POST", "/orders/some-order/pay", "order"),
     ("GET", "/payments/some-payment", "payment"),
@@ -88,7 +94,7 @@ def test_storefront_and_deep_links_serve_html_without_opening_api_paths(gateway)
     if not (Path(__file__).resolve().parents[2] / 'frontend/dist/index.html').exists():
         pytest.skip('Build frontend with npm run build to verify static serving')
     client, states, addresses, prefix, port = gateway
-    for path in ('/', '/san-pham/1', '/don-hang', '/quan-ly'):
+    for path in ('/', '/san-pham/1', '/don-hang', '/tai-khoan', '/quan-ly'):
         response = client.get(path)
         assert response.status_code == 200
         assert response.headers['content-type'].startswith('text/html')
@@ -144,3 +150,17 @@ def test_authentication_is_rate_limited_by_actual_remote_address(gateway, tmp_pa
     assert any(reply.status_code == 429 for reply in replies)
     assert len(states["auth"].calls) <= 11
     assert all(reply.headers.get("retry-after") == "60" for reply in replies if reply.status_code == 429)
+
+
+@pytest.mark.parametrize("protocol,expected", [("https","https"),("http","http"),("javascript","http")])
+def test_trusted_edge_preserves_original_client_and_valid_protocol_only(gateway,tmp_path,protocol,expected):
+    _,states,addresses,_,_=gateway
+    from conftest import unused_port
+    port=unused_port()
+    with running_gateway(nginx_prefix(tmp_path/"trusted-edge"),port,addresses,trusted_proxy="127.0.0.1/32") as url:
+        with httpx.Client(base_url=url,trust_env=False) as client:
+            response=client.get('/products',headers={'X-Forwarded-For':'203.0.113.20','X-Forwarded-Proto':protocol})
+    assert response.status_code==200
+    headers={k.lower():v for k,v in response.json()['headers'].items()}
+    assert headers['x-forwarded-for']=='203.0.113.20'
+    assert headers['x-forwarded-proto']==expected

@@ -1,4 +1,5 @@
 import os
+from commerce_security.observability import request_headers
 from collections.abc import Generator
 from uuid import UUID
 
@@ -23,6 +24,7 @@ class PurchaseClient:
         self.http.close()
 
     def _get(self, url: str, schema: type[BaseModel], *, product: bool = False, **kwargs):
+        kwargs["headers"] = {**kwargs.get("headers", {}), **request_headers()}
         try:
             response = self.http.get(url, **kwargs)
         except httpx.RequestError as error:
@@ -48,7 +50,7 @@ class PurchaseClient:
             raise HTTPException(status_code=503, detail="Internal API authentication is not configured")
         proof = self._get(
             f"{self.order_url}/internal/orders/purchase-eligibility", PurchaseProof,
-            headers={"X-Internal-Token": self.internal_token},
+            headers={"X-Internal-Token": self.internal_token, **request_headers()},
             params={"customer_id": str(customer_id), "product_id": product_id},
         )
         if proof.customer_id != customer_id or proof.product_id != product_id:

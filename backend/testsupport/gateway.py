@@ -36,7 +36,7 @@ def nginx_prefix(preferred: Path) -> Path:
 
 
 @contextmanager
-def running_gateway(prefix: Path, listen_port: int, upstreams: dict[str, str], *, rate="1000r/s", timeout="15s"):
+def running_gateway(prefix: Path, listen_port: int, upstreams: dict[str, str], *, rate="1000r/s", timeout="15s", trusted_proxy="192.0.2.254/32"):
     binary = nginx_binary()
     if binary is None:
         raise RuntimeError("nginx not installed; set NGINX_BINARY to run real gateway tests")
@@ -44,7 +44,7 @@ def running_gateway(prefix: Path, listen_port: int, upstreams: dict[str, str], *
     (prefix / "logs").mkdir(exist_ok=True)
     (prefix / "temp").mkdir(exist_ok=True)
     settings = {
-        "DNS_RESOLVER": "127.0.0.1", "GATEWAY_LISTEN": f"127.0.0.1:{listen_port}",
+        "DNS_RESOLVER": "127.0.0.1", "TRUSTED_PROXY_CIDR": trusted_proxy, "GATEWAY_LISTEN": f"127.0.0.1:{listen_port}",
         "GATEWAY_CONFIG_DIR": (ROOT / "gateway").as_posix(),
         "FRONTEND_ROOT": (ROOT / "frontend/dist").as_posix(),
         "AUTH_RATE_LIMIT": rate, "UPSTREAM_READ_TIMEOUT": timeout,
@@ -56,6 +56,8 @@ def running_gateway(prefix: Path, listen_port: int, upstreams: dict[str, str], *
     rendered = re.sub(r"\$\{([A-Z_]+)\}", lambda match: settings[match[1]], template)
     # Test prefixes are isolated from the installed nginx conf directory.
     mime_types = Path(binary).resolve().parent / "conf/mime.types"
+    if not mime_types.exists():
+        mime_types = Path(binary).resolve().parent.parent / "conf/mime.types"
     if not mime_types.exists():
         mime_types = Path("/etc/nginx/mime.types")
     rendered = rendered.replace("include mime.types;", f'include "{mime_types.as_posix()}";')

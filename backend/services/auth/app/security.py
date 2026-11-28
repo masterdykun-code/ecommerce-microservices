@@ -13,7 +13,7 @@ password_hash = PasswordHash.recommended()
 dummy_hash = password_hash.hash("dummy-password-used-only-for-timing")
 
 
-def issue_token(user_id: UUID, role: str) -> tuple[str, int]:
+def issue_token(user_id: UUID, role: str, session_id: UUID | None = None) -> tuple[str, int]:
     key, issuer, audience = jwt_settings()
     try:
         lifetime = int(os.getenv("ACCESS_TOKEN_MINUTES", "30"))
@@ -23,7 +23,7 @@ def issue_token(user_id: UUID, role: str) -> tuple[str, int]:
         raise HTTPException(status_code=503, detail="Access token lifetime must be between 1 and 60 minutes")
     now = int(datetime.now(timezone.utc).timestamp())
     token = jwt.encode({
-        "sub": str(user_id), "role": role, "iat": now, "exp": now + lifetime * 60,
+        "sub": str(user_id), "role": role, "jti": str(session_id) if session_id else None, "iat": now, "exp": now + lifetime * 60,
         "iss": issuer, "aud": audience,
     }, key, algorithm="HS256")
     return token, lifetime * 60

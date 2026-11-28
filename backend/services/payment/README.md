@@ -58,4 +58,4 @@ Chạy từ gốc, mỗi service trong tiến trình pytest riêng. Payment test
 
 ## Phần còn thiếu cho triển khai thực tế
 
-Demo chưa có payment provider/webhook, hoàn tiền, nhiều lần thanh toán cho cùng đơn, tự hết hạn giữ kho hoặc worker đối soát/phục hồi. Các trạng thái trung gian tồn tại bền vững nhưng cần retry từ client khi service phục hồi. Giỏ vẫn giữ nguyên sau thanh toán; cần thiết kế xóa đúng bản chụp các dòng đã mua để không làm mất thay đổi mới của người dùng. Kiểm thử SQLite chưa xác nhận cạnh tranh/khóa hàng trên PostgreSQL.
+Thanh toán vẫn là mock, chưa có provider/webhook thật, hoàn tiền hoặc nhiều lần trả tiền cho cùng đơn. Order đã có hold hết hạn và worker phục hồi intent trong PostgreSQL. Khi PAID, Cart nhận đúng bản chụp dòng đã mua; biên nhận idempotent tránh trừ giỏ lặp và giữ phần người dùng thêm sau đó. Kiểm thử PostgreSQL và lab Docker đối chiếu cả payment, reservation, tồn kho và cleanup; xem [thử lỗi/khôi phục](../../../docs/cloud-experiments.md). Không dùng trạng thái HTTP 200 riêng lẻ để kết luận thanh toán thành công.

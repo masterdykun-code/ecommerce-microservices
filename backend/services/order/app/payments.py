@@ -8,6 +8,8 @@ from app.checkout import _dependency_failure, _locked_order, _stock_items
 from app.clients import CommerceClient, DependencyError
 from app.schemas import OrderRead
 from app.coupons import settle_coupon
+from app.models import OrderEvent
+from app.cart_sync import synchronize_paid_cart
 
 
 def pay_order(
@@ -16,13 +18,22 @@ def pay_order(
     order = _locked_order(session, order_id, customer_id)
     if order.payment_outcome is not None and order.payment_outcome != outcome:
         raise HTTPException(status_code=409, detail="This order already has a different payment outcome")
-    if order.status in ("PAID", "PAYMENT_FAILED"):
+    if order.status == "PAID":
+        return synchronize_paid_cart(session,client,customer_id,order_id)
+    if order.status == "PAYMENT_FAILED":
         return OrderRead.model_validate(order)
     if order.status not in (
         "PENDING_PAYMENT", "PAYMENT_PENDING", "PAYMENT_CONFIRMING", "PAYMENT_RELEASING"
     ):
         raise HTTPException(status_code=409, detail="Order cannot be paid in its current state")
     if order.status == "PENDING_PAYMENT":
+        from app.operations import is_expired
+        from app.checkout import cancel_order
+        if is_expired(order):
+            order.cancellation_reason = "EXPIRED"
+            session.flush()
+            cancel_order(session, client, customer_id, order_id)
+            raise HTTPException(409, "Đơn đã hết thời gian thanh toán. Hãy tạo đơn mới.")
         # Persist the outcome BEFORE calling Payment. A timeout must never allow
         # the next request to choose a different result or create another payment.
         order.payment_outcome = outcome
@@ -46,7 +57,9 @@ def pay_order(
         session.commit()
 
     order = _locked_order(session, order_id, customer_id)
-    if order.status in ("PAID", "PAYMENT_FAILED"):
+    if order.status == "PAID":
+        return synchronize_paid_cart(session,client,customer_id,order_id)
+    if order.status == "PAYMENT_FAILED":
         return OrderRead.model_validate(order)
     try:
         if order.status == "PAYMENT_CONFIRMING":
@@ -58,12 +71,16 @@ def pay_order(
         elif order.status == "PAYMENT_RELEASING":
             client.release(order.id, _stock_items(order))
             order.status = "PAYMENT_FAILED"
+            order.cart_cleanup_status = "NOT_REQUIRED"
             settle_coupon(session, order, "RELEASED")
         else:
             raise HTTPException(status_code=409, detail="Payment state changed; retry the same operation")
     except DependencyError as error:
         _dependency_failure(session, order, error)
+    session.add(OrderEvent(order_id=order.id, actor_id=customer_id, action="PAYMENT_SETTLED", new_state=order.status))
     order.last_error = None
     session.commit()
     session.refresh(order)
+    if order.status == "PAID":
+        return synchronize_paid_cart(session,client,customer_id,order_id)
     return OrderRead.model_validate(order)

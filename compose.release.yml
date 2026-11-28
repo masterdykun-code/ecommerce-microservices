@@ -1,0 +1,32 @@
+# Deployment uses immutable images; migration is a separate one-off step.
+services:
+  auth-service:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/auth:${RELEASE_TAG:?Set RELEASE_TAG}
+    build: !reset null
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8000", --no-access-log]
+  product-service:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/product:${RELEASE_TAG:?Set RELEASE_TAG}
+    build: !reset null
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8000", --no-access-log]
+  cart-service:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/cart:${RELEASE_TAG:?Set RELEASE_TAG}
+    build: !reset null
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8000", --no-access-log]
+  order-service:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/order:${RELEASE_TAG:?Set RELEASE_TAG}
+    build: !reset null
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8000", --no-access-log]
+  payment-service:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/payment:${RELEASE_TAG:?Set RELEASE_TAG}
+    build: !reset null
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8000", --no-access-log]
+  review-service:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/review:${RELEASE_TAG:?Set RELEASE_TAG}
+    build: !reset null
+    command: [uvicorn, app.main:app, --host, 0.0.0.0, --port, "8000", --no-access-log]
+  order-worker:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/order:${RELEASE_TAG:?Set RELEASE_TAG}
+    build: !reset null
+  gateway:
+    image: ${IMAGE_PREFIX:?Set IMAGE_PREFIX}/gateway:${RELEASE_TAG:?Set RELEASE_TAG}
+    build: !reset null

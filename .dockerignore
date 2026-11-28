@@ -19,3 +19,10 @@ frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
 **/.sites-runtime/
+
+backups/
+**/media/
+.vscode/
+
+.deploy/
+results/

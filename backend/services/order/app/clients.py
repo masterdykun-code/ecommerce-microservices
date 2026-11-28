@@ -1,11 +1,12 @@
 import os
+from commerce_security.observability import request_headers
 from collections.abc import Generator
 from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from app.schemas import CartSnapshot, PaymentSnapshot, ProductSnapshot, ReservationSnapshot
+from app.schemas import CartSnapshot, CartCompletionSnapshot, PhoneEligibilitySnapshot, PaymentSnapshot, ProductSnapshot, ReservationSnapshot
 
 
 class DependencyError(Exception):
@@ -18,6 +19,7 @@ class DependencyError(Exception):
 
 class CommerceClient:
     def __init__(self, transport: httpx.BaseTransport | None = None):
+        self.auth_url = os.getenv("AUTH_SERVICE_URL","http://localhost:8005").rstrip("/")
         self.cart_url = os.getenv("CART_SERVICE_URL", "http://localhost:8002").rstrip("/")
         self.product_url = os.getenv("PRODUCT_SERVICE_URL", "http://localhost:8001").rstrip("/")
         self.payment_url = os.getenv("PAYMENT_SERVICE_URL", "http://localhost:8004").rstrip("/")
@@ -31,6 +33,7 @@ class CommerceClient:
         self.http.close()
 
     def _request(self, method: str, url: str, *, reservation: bool = False, **kwargs):
+        kwargs["headers"] = {**kwargs.get("headers", {}), **request_headers()}
         try:
             response = self.http.request(method, url, **kwargs)
         except httpx.RequestError as exc:
@@ -60,6 +63,35 @@ class CommerceClient:
         if cart.customer_id != customer_id:
             raise DependencyError(502, "Cart returned a different customer")
         return cart
+
+    def verify_phone(self,customer_id,phone):
+        from commerce_security.phone_numbers import normalize_phone
+        from fastapi import HTTPException
+        canonical=normalize_phone(phone)
+        response=self._request("GET",f"{self.auth_url}/internal/auth/phone-eligibility",params={"customer_id":str(customer_id),"phone":canonical},headers=self._internal_headers())
+        result=self._parse(response,PhoneEligibilitySnapshot)
+        if result.customer_id!=customer_id or result.phone!=canonical:
+            raise DependencyError(502,"Phone verification data does not match the recipient")
+        if not result.verified:
+            raise HTTPException(409,"Vui lòng xác nhận số điện thoại nhận hàng bằng mã trước khi đặt đơn.")
+
+    def complete_cart(self, order):
+        items = [{"product_id":item.product_id,"quantity":item.quantity,"generation":str(item.cart_generation) if item.cart_generation else None,"added_through":item.cart_added_through} for item in order.items]
+        from datetime import timezone
+        created = order.created_at
+        created = created.replace(tzinfo=timezone.utc) if created.tzinfo is None else created
+        payload = {"order_id":str(order.id),"items":items,"legacy_before":created.isoformat() if any(item["generation"] is None for item in items) else None}
+        response = self._request("POST",f"{self.cart_url}/internal/carts/{order.customer_id}/complete-checkout",json=payload,headers=self._internal_headers())
+        result = self._parse(response,CartCompletionSnapshot)
+        expected = {item.product_id:item.quantity for item in order.items}
+        seen = set()
+        if result.order_id != order.id or result.customer_id != order.customer_id:
+            raise DependencyError(502,"Cart cleanup receipt does not match the order")
+        for item in result.removed_items:
+            if item.product_id in seen or item.product_id not in expected or item.quantity > expected[item.product_id]:
+                raise DependencyError(502,"Cart cleanup returned invalid removed quantities")
+            seen.add(item.product_id)
+        return result
 
     def get_product(self, product_id: int) -> ProductSnapshot:
         response = self._request("GET", f"{self.product_url}/products/{product_id}")

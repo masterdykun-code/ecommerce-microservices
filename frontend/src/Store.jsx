@@ -21,9 +21,34 @@ export function StoreProvider({ children }) {
   const refreshOrders = () => setOrderVersion(value => value + 1);
 
   function remember(next) { sessionRef.current = next; setSession(next); save('session', next ? { token: next.token } : null); }
-  function signOut() { remember(null); setCart([]); setCartOpen(false); }
+  function updateUser(user, token = sessionRef.current?.token) {
+    const active = sessionRef.current;
+    if (active && active.token === token && active.user.id === user.id) remember({ ...active, user });
+  }
+  async function updateProfile(fields) {
+    const active = sessionRef.current;
+    if (!active) throw new Error('Bạn cần đăng nhập để cập nhật hồ sơ.');
+    const user = await request('/auth/me', { method: 'PATCH', token: active.token, body: fields });
+    if (sessionRef.current?.token !== active.token) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng tải lại hồ sơ.');
+    const deliveryFields = ['full_name', 'phone', 'address', 'city'].filter(field => field in fields);
+    if (deliveryFields.length) {
+      const cached = load('shipping:' + user.id) || {};
+      for (const field of deliveryFields) cached[field] = user[field] || '';
+      save('shipping:' + user.id, cached);
+    }
+    updateUser(user, active.token); return user;
+  }
+  function forgetSession() { remember(null); setCart([]); setCartOpen(false); }
+  async function signOut(remote = true) {
+    const active = sessionRef.current;
+    if (remote && active) {
+      try { await request('/auth/logout', { method: 'POST', token: active.token }); }
+      catch (error) { if (error.status !== 401) { notify(errorText(error), 'error'); return false; } }
+    }
+    forgetSession(); return true;
+  }
   function report(error) {
-    if (error.status === 401) signOut();
+    if (error.status === 401) forgetSession();
     notify(errorText(error), 'error');
   }
   function withUser(action, message = 'Đăng nhập để tiếp tục cùng Mộc nhé.') {
@@ -118,7 +143,7 @@ export function StoreProvider({ children }) {
 
   return <Store.Provider value={{ session, restoring, products, catalogLoading, sample, refreshProducts,
     cart, cartBusy, cartOpen, setCartOpen, openCart, refreshCart, addToCart, changeQuantity, clearCart,
-    authOpen, setAuthOpen, authMessage, openAuth, authenticated, withUser, signOut,
+    authOpen, setAuthOpen, authMessage, openAuth, authenticated, withUser, signOut, updateUser, updateProfile,
     paymentOrder, setPaymentOrder, orderVersion, refreshOrders, notice, setNotice, notify, report,
     infoOpen, setInfoOpen }}>{children}</Store.Provider>;
 }

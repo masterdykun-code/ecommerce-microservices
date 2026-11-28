@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from testsupport.smtp import MailServer
 from testsupport.gateway import nginx_binary, nginx_prefix, running_gateway
 
 
@@ -35,7 +36,7 @@ if sys.argv[2] == 'auth':
     from app.models import User
     from app.security import password_hash
     with SessionLocal() as session:
-        session.add(User(email='admin@example.com', password_hash=password_hash.hash('Integration-admin-password-123'), role='admin'))
+        session.add(User(email='admin@example.com', password_hash=password_hash.hash('Integration-admin-password-123'), role='admin', is_email_verified=True))
         session.commit()
 
 import uvicorn
@@ -59,6 +60,8 @@ def live_services(tmp_path_factory, request):
     urls = {name: f"http://127.0.0.1:{port}" for name, port in ports.items()}
     paths = {name: temp / f"{name}.sqlite" for name in ports}
     processes, logs = [], []
+    mailbox = MailServer(temp/"mail.jsonl")
+    paths["mail"] = mailbox.path
     try:
         for name in ports:
             env = dict(os.environ, DATABASE_URL=f"sqlite+pysqlite:///{paths[name].as_posix()}",
@@ -67,7 +70,10 @@ def live_services(tmp_path_factory, request):
                        ORDER_SERVICE_URL=urls["order"],
                        JWT_SECRET_KEY="integration-jwt-secret-key-at-least-32-bytes-long",
                        JWT_ISSUER="cloud-ecommerce-auth", JWT_AUDIENCE="cloud-ecommerce",
-                       SERVICE_TIMEOUT_SECONDS="2", CATALOG_TIMEOUT_SECONDS="2")
+                       SERVICE_TIMEOUT_SECONDS="2", CATALOG_TIMEOUT_SECONDS="2",
+                       EMAIL_VERIFICATION_REQUIRED="true", REQUIRE_SHIPPING_ADDRESS="false", REQUIRE_VERIFIED_PHONE="true" if request.module.__name__.endswith("test_browser") else "false", SMS_BACKEND="local", APP_ENV="development", AUTH_SERVICE_URL=urls["auth"],
+                       SMTP_HOST="127.0.0.1", SMTP_PORT=str(mailbox.port), SMTP_FROM="shop@example.com", SMTP_STARTTLS="false", SMTP_SSL="false", MEDIA_ROOT=str(temp/"uploads"),
+                       AUTH_SESSION_CHECK_URL="" if name == "auth" else urls["auth"]+"/internal/auth/introspect")
             log = open(temp / f"{name}.log", "w+", encoding="utf-8")
             logs.append(log)
             process = subprocess.Popen(
@@ -92,6 +98,7 @@ def live_services(tmp_path_factory, request):
                 log.seek(0)
                 pytest.fail(f"{name} did not start: {log.read()}")
         with httpx.Client(timeout=5, trust_env=False) as http:
+            http.test_mailbox = mailbox.messages
             if request.param == "gateway":
                 upstreams = {name: f"127.0.0.1:{port}" for name, port in ports.items()}
                 with running_gateway(nginx_prefix(temp / "nginx"), unused_port(), upstreams) as gateway_url:
@@ -99,6 +106,7 @@ def live_services(tmp_path_factory, request):
             else:
                 yield http, urls, paths
     finally:
+        mailbox.close()
         for process in reversed(processes):
             if process.poll() is None:
                 process.terminate()
@@ -115,6 +123,9 @@ def customer_headers(http, urls):
     credentials = {"email": f"customer-{uuid4().hex}@example.com", "password": "Integration-customer-password-123"}
     registered = http.post(f"{urls['auth']}/auth/register", json=credentials)
     assert registered.status_code == 201
+    assert http.post(f"{urls['auth']}/auth/email/request-code", json={"email":credentials["email"]}).status_code == 202
+    code = http.test_mailbox[credentials["email"]][-1]
+    assert http.post(f"{urls['auth']}/auth/email/verify", json={"email":credentials["email"],"code":code}).status_code == 200
     login = http.post(f"{urls['auth']}/auth/login", json=credentials)
     assert login.status_code == 200
     return UUID(registered.json()["id"]), {"Authorization": "Bearer " + login.json()["access_token"], "Idempotency-Key": str(uuid4())}
@@ -181,7 +192,7 @@ def test_real_checkout_rechecks_stock_after_product_was_added_to_cart(live_servi
     }).json()
     added = http.put(f"{urls['cart']}/cart/items/{product['id']}", headers=headers, json={"quantity": 1})
     assert added.status_code == 200
-    updated = http.patch(f"{urls['product']}/products/{product['id']}/stock", headers=admin, json={"stock": 0})
+    updated = http.patch(f"{urls['product']}/products/{product['id']}/stock", headers=admin, json={"stock": 0, "expected_stock_version": product["stock_version"]})
     assert updated.status_code == 200
     checkout = http.post(f"{urls['order']}/orders/checkout", headers=headers, json={})
     assert checkout.status_code == 409
@@ -245,7 +256,7 @@ def test_real_payment_and_replay_verify_four_databases(
                           (UUID(order["id"]).hex,)).fetchone() == (reservation_state,)
     with sqlite3.connect(paths["cart"]) as db:
         assert db.execute("SELECT quantity FROM cart_items WHERE customer_id = ? AND product_id = ?",
-                          (customer.hex, product["id"])).fetchone() == (2,)
+                          (customer.hex, product["id"])).fetchone() == (None if outcome == "success" else (2,))
 
 
 def test_real_auth_prevents_role_and_customer_header_spoofing(live_services):
@@ -284,7 +295,7 @@ def test_real_auth_prevents_role_and_customer_header_spoofing(live_services):
         rows = db.execute("SELECT role, password_hash FROM users WHERE id IN (?, ?)", (alice.hex, bob.hex)).fetchall()
         assert len(rows) == 2 and all(role == "customer" and encoded.startswith("$argon2id$") for role, encoded in rows)
     with sqlite3.connect(paths["cart"]) as db:
-        assert db.execute("SELECT customer_id FROM cart_items WHERE product_id = ?", (product["id"],)).fetchall() == [(alice.hex,)]
+        assert db.execute("SELECT customer_id FROM cart_items WHERE product_id = ?", (product["id"],)).fetchall() == []
 
 
 def test_invalid_bearer_is_rejected_by_every_public_protected_service(live_services):

@@ -1,0 +1,80 @@
+name: Validate ecommerce
+on:
+  push:
+    branches: [develop, duy, main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [auth, product, cart, order, payment, review]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install -c backend/constraints.txt -e backend/shared/security -r backend/services/${{ matrix.service }}/requirements-dev.txt
+      - run: python -m pytest backend/services/${{ matrix.service }}/tests --ignore=backend/services/order/tests/test_interservice.py -q
+      - if: matrix.service == 'auth'
+        run: python -m pytest backend/shared/security/tests scripts/tests -q
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run: {working-directory: frontend}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '24', cache: npm, cache-dependency-path: frontend/package-lock.json}
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: python scripts/configure-secrets.py --init
+      - run: docker compose config --quiet
+      - run: docker compose -f compose.yml -f compose.mail.yml up -d --build --wait --wait-timeout 240
+      - run: python backend/testsupport/check_postgres_promotions.py
+      - run: python backend/testsupport/check_postgres_inventory.py
+      - run: python backend/testsupport/check_postgres_identity.py
+      - run: python backend/testsupport/check_postgres_cart_cleanup.py
+      - run: python backend/testsupport/check_postgres_phone_uniqueness.py
+      - run: python backend/testsupport/check_postgres_worker.py
+      - run: docker compose -f compose.yml -f compose.mail.yml -f compose.monitoring.yml up -d --wait --wait-timeout 180
+      - run: python scripts/check-stack.py --monitoring
+      - run: docker run --rm --entrypoint promtool -v "$PWD/deploy/monitoring:/etc/prometheus:ro" prom/prometheus:v3.13.5 test rules /etc/prometheus/alert-tests.yml
+      - run: python scripts/backups.py backup backups/ci --maintenance
+      - run: python scripts/backups.py verify backups/ci
+      - if: always()
+        run: docker compose logs --tail=60
+      - if: always()
+        run: docker compose -f compose.yml -f compose.mail.yml -f compose.monitoring.yml down -v
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24', cache: npm, cache-dependency-path: frontend/package-lock.json}
+      - run: pip install -r backend/requirements-dev.txt
+      - run: sudo apt-get update && sudo apt-get install -y build-essential libpcre2-dev zlib1g-dev
+      - run: python scripts/install-ci-nginx.py --prefix "$RUNNER_TEMP/nginx"
+      - run: echo "$RUNNER_TEMP/nginx/sbin" >> "$GITHUB_PATH"
+      - run: npm ci && npm run build && npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: python -m pytest gateway/tests backend/services/order/tests/test_interservice.py -q
+      - run: python -m pytest frontend/tests/test_browser.py -q -s
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failures
+          path: frontend/test-results

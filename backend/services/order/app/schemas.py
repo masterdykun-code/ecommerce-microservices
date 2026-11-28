@@ -22,8 +22,27 @@ class CouponCodeRequest(BaseModel):
         return value.strip().upper() if isinstance(value, str) else value
 
 
+class ShippingAddress(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    full_name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(pattern=r"^\+?[0-9]{9,15}$")
+    address: str = Field(min_length=5, max_length=300)
+    city: str = Field(min_length=2, max_length=100)
+
+
 class CheckoutRequest(CouponCodeRequest):
-    """Prices and identity come from server sources; one optional order coupon."""
+    """Server prices and identity; delivery details are snapshotted with the order."""
+    shipping: ShippingAddress | None = None
+
+    @field_validator("shipping")
+    @classmethod
+    def canonical_recipient_phone(cls,value):
+        if value is not None:
+            from commerce_security.phone_numbers import normalize_phone
+            phone=normalize_phone(value.phone)
+            if phone is None:raise ValueError("Phone is required")
+            return value.model_copy(update={"phone":phone})
+        return value
 
 
 class OrderItemRead(BaseModel):
@@ -40,6 +59,12 @@ class OrderRead(BaseModel):
 
     id: UUID
     customer_id: UUID
+    shipping: ShippingAddress | None
+    fulfillment_status: Literal["UNFULFILLED", "PACKING", "SHIPPED", "DELIVERED"]
+    tracking_number: str | None
+    courier: str | None
+    cancellation_reason: str | None
+    checkout_expires_at: datetime | None
     status: OrderStatus
     total_amount: Decimal
     subtotal_amount: Decimal
@@ -49,12 +74,15 @@ class OrderRead(BaseModel):
     currency: Literal["VND"]
     payment_id: UUID | None
     payment_status: Literal["SUCCEEDED", "FAILED"] | None
+    cart_cleanup_status: Literal["PENDING", "APPLIED", "NOT_REQUIRED"]
+    cart_cleanup_error: str | None
+    cart_synced_at: datetime | None
     last_error: str | None
     items: list[OrderItemRead]
     created_at: datetime
     updated_at: datetime
 
-    @field_validator("paid_at", "created_at", "updated_at")
+    @field_validator("paid_at", "created_at", "updated_at", "checkout_expires_at", "cart_synced_at")
     @classmethod
     def utc_dates(cls, value):
         return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
@@ -65,9 +93,20 @@ class CartLine(BaseModel):
     quantity: int = Field(gt=0, le=2147483647, strict=True)
 
 
+class CheckoutCartLine(CartLine):
+    generation: UUID
+    added_through: int = Field(ge=1, le=9223372036854775807, strict=True)
+
+    @model_validator(mode="after")
+    def valid_unit_boundary(self):
+        if self.added_through < self.quantity:
+            raise ValueError("Invalid cart unit boundary")
+        return self
+
+
 class CartSnapshot(BaseModel):
     customer_id: UUID
-    items: list[CartLine] = Field(max_length=1000)
+    items: list[CheckoutCartLine] = Field(max_length=1000)
 
     @model_validator(mode="after")
     def unique_products(self) -> "CartSnapshot":
@@ -191,3 +230,36 @@ class RevenueReport(BaseModel):
     points: list[RevenuePoint]
     order_counts: dict[str, int]
     recent_orders: list[OrderRead]
+
+
+class FulfillmentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    status: Literal["PACKING", "SHIPPED", "DELIVERED"]
+    expected_status: Literal["UNFULFILLED", "PACKING", "SHIPPED", "DELIVERED"]
+    tracking_number: str | None = Field(default=None, min_length=1, max_length=100)
+    courier: str | None = Field(default=None, min_length=1, max_length=100)
+    note: str | None = Field(default=None, max_length=300)
+
+
+class OrderEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    actor_id: UUID | None
+    action: str
+    previous_state: str | None
+    new_state: str
+    note: str | None
+    created_at: datetime
+
+
+class CartCompletionSnapshot(BaseModel):
+    order_id: UUID
+    customer_id: UUID
+    status: Literal["APPLIED"]
+    removed_items: list[CartLine] = Field(max_length=1000)
+
+
+class PhoneEligibilitySnapshot(BaseModel):
+    customer_id: UUID
+    phone: str
+    verified: bool = Field(strict=True)

@@ -31,8 +31,10 @@ def test_browser_against_actual_services(live_services):
         payload = {key: value for key, value in item.items() if key != "id"}
         response = http.post(urls["product"] + "/products", headers=headers, json=payload)
         assert response.status_code == 201, response.text
-    env = dict(os.environ, FRONTEND_URL=urls["order"])
+    env = dict(os.environ, FRONTEND_URL=urls["order"], AUTH_TESTMAILBOX=str(paths["mail"]))
     command = ["npm.cmd" if os.name == "nt" else "npm", "run", "test:e2e"]
+    if os.getenv("BROWSER_GREP"):
+        command += ["--", "--grep", os.environ["BROWSER_GREP"]]
     completed = subprocess.run(command, cwd=ROOT / "frontend", env=env, capture_output=True, text=True, encoding="utf-8", timeout=240)
     assert completed.returncode == 0, completed.stdout + completed.stderr
     print(completed.stdout)

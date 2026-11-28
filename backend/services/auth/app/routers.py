@@ -1,13 +1,20 @@
-from commerce_security import Principal, get_principal, unauthorized
-from fastapi import APIRouter, Depends, HTTPException, Response
+import os
+from datetime import datetime, timezone
+
+from commerce_security import Principal, get_principal, unauthorized, bearer, require_internal_token
+from fastapi import APIRouter, Depends, HTTPException, Response, Request
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database import get_session
-from app.models import User
+from app.models import User, AuthSession, AuthAudit
 from app.schemas import Credentials, RegisterRequest, TokenRead, UserRead
-from app.security import dummy_hash, issue_token, password_hash
+from app.security import dummy_hash, password_hash
+from app.schemas import EmailRequest, CodeRequest, ResetPasswordRequest, GoogleRequest, IntrospectionRequest, ProfileUpdate
+from app.recovery import request_code, consume_code, reset_password, reset_with_token, verify_reset_code, utc
+from app.sessions import create_token, inspect_token
+from app import google_auth
 
 
 router = APIRouter()
@@ -28,22 +35,22 @@ def register(payload: RegisterRequest, session: Session = Depends(get_session)) 
 
 @router.post("/auth/login", response_model=TokenRead)
 def login(payload: Credentials, response: Response, session: Session = Depends(get_session)) -> dict:
-    user = session.scalar(select(User).where(User.email == str(payload.email)))
+    user = session.scalar(select(User).where(User.email == str(payload.email)).with_for_update())
     encoded = user.password_hash if user else dummy_hash
     valid, replacement = password_hash.verify_and_update(payload.password.get_secret_value(), encoded)
     if not valid or user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="Invalid email or password", headers={"WWW-Authenticate": "Bearer"})
-    token, lifetime = issue_token(user.id, user.role)
+    if os.getenv("EMAIL_VERIFICATION_REQUIRED", "true").lower() == "true" and not user.is_email_verified:
+        raise HTTPException(403, "EMAIL_NOT_VERIFIED")
     if replacement is not None:
         user.password_hash = replacement
         session.commit()
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["Pragma"] = "no-cache"
-    return {"access_token": token, "token_type": "bearer", "expires_in": lifetime}
+    return create_token(session, user, response)
 
 
 @router.get("/auth/me", response_model=UserRead)
-def me(principal: Principal = Depends(get_principal), session: Session = Depends(get_session)) -> User:
+def me(principal: Principal = Depends(get_principal), credentials=Depends(bearer), session: Session = Depends(get_session)) -> User:
+    inspect_token(session, credentials.credentials)
     user = session.get(User, principal.user_id)
     if user is None or not user.is_active:
         raise unauthorized()
@@ -58,3 +65,122 @@ def health(session: Session = Depends(get_session)) -> dict[str, str] | Response
         session.rollback()
         return Response(content='{"status":"unhealthy","database":"unavailable"}', status_code=503, media_type="application/json")
     return {"status": "ok", "database": "ok"}
+
+
+@router.post("/auth/email/request-code", status_code=202)
+def send_verification(payload: EmailRequest, session: Session = Depends(get_session)):
+    return request_code(session, str(payload.email), "verify")
+
+
+@router.post("/auth/email/verify", response_model=UserRead)
+def verify_email(payload: CodeRequest, session: Session = Depends(get_session)):
+    user = consume_code(session, str(payload.email), "verify", payload.code)
+    user.is_email_verified = True
+    session.add(AuthAudit(user_id=user.id, event="EMAIL_VERIFIED"))
+    session.commit()
+    return user
+
+
+@router.post("/auth/password/request-code", status_code=202)
+def forgot_password(payload: EmailRequest, session: Session = Depends(get_session)):
+    return request_code(session, str(payload.email), "reset")
+
+
+@router.post("/auth/password/reset")
+def recover_password(payload: ResetPasswordRequest, session: Session = Depends(get_session)):
+    if payload.reset_token is not None:
+        return reset_with_token(session, str(payload.email), payload.reset_token.get_secret_value(), payload.password.get_secret_value())
+    return reset_password(session, str(payload.email), payload.code, payload.password.get_secret_value())
+
+
+@router.get("/auth/google/config")
+def google_config(response: Response):
+    return google_auth.configuration(response)
+
+
+@router.post("/auth/google", response_model=TokenRead)
+def google_login(payload: GoogleRequest, request: Request, response: Response, session: Session = Depends(get_session)):
+    subject, email = google_auth.identity(request, payload)
+    user = google_auth.google_user(session, subject, email)
+    result = create_token(session, user, response)
+    response.delete_cookie(google_auth.COOKIE, path="/auth/google")
+    return result
+
+
+@router.post("/auth/google/link", response_model=UserRead)
+def google_link(payload: GoogleRequest, request: Request, response: Response,
+    credentials=Depends(bearer), principal: Principal = Depends(get_principal), session: Session = Depends(get_session)):
+    inspect_token(session, credentials.credentials)
+    subject, email = google_auth.identity(request, payload)
+    user = session.scalar(select(User).where(User.id == principal.user_id).with_for_update())
+    if email != user.email:
+        raise HTTPException(409, "Hãy chọn tài khoản Google có cùng email với tài khoản đang đăng nhập.")
+    if user.google_sub and user.google_sub != subject:
+        raise HTTPException(409, "Tài khoản đã liên kết với một danh tính Google khác.")
+    user.google_sub, user.is_email_verified = subject, True
+    session.add(AuthAudit(user_id=user.id, event="GOOGLE_LINKED"))
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(409, "Tài khoản Google đã được liên kết.")
+    response.delete_cookie(google_auth.COOKIE, path="/auth/google")
+    return user
+
+
+@router.post("/auth/logout", status_code=204)
+def logout(credentials=Depends(bearer), principal: Principal = Depends(get_principal), session: Session = Depends(get_session)):
+    inspect_token(session, credentials.credentials)
+    record = session.get(AuthSession, principal.session_id)
+    record.revoked = True
+    session.add(AuthAudit(user_id=principal.user_id, event="LOGOUT"))
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/auth/logout-all", status_code=204)
+def logout_all(credentials=Depends(bearer), principal: Principal = Depends(get_principal), session: Session = Depends(get_session)):
+    from sqlalchemy import update
+    inspect_token(session, credentials.credentials)
+    session.execute(update(AuthSession).where(AuthSession.user_id == principal.user_id).values(revoked=True))
+    session.add(AuthAudit(user_id=principal.user_id, event="LOGOUT_ALL"))
+    session.commit()
+    return Response(status_code=204)
+
+
+@router.post("/internal/auth/introspect", dependencies=[Depends(require_internal_token)], include_in_schema=False)
+def introspect(payload: IntrospectionRequest, session: Session = Depends(get_session)):
+    return inspect_token(session, payload.token.get_secret_value())
+
+
+@router.post("/auth/password/verify-code")
+def verify_password_code(payload: CodeRequest, response: Response, session: Session = Depends(get_session)):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    return verify_reset_code(session, str(payload.email), payload.code)
+
+
+@router.patch("/auth/me", response_model=UserRead)
+def update_profile(payload: ProfileUpdate, credentials=Depends(bearer),
+    principal: Principal = Depends(get_principal), session: Session = Depends(get_session)):
+    inspect_token(session, credentials.credentials)
+    user = session.scalar(select(User).where(User.id == principal.user_id).with_for_update().execution_options(populate_existing=True))
+    if user is None or not user.is_active:
+        raise unauthorized()
+    changes=payload.model_dump(exclude_unset=True)
+    if 'phone' in changes:
+        from app.phone_numbers import normalize_phone
+        try:
+            stored_phone = normalize_phone(user.phone)
+        except ValueError:
+            stored_phone = None
+        if changes['phone'] is not None and stored_phone!=changes['phone']:
+            raise HTTPException(409,"Vui lòng xác nhận số điện thoại bằng mã trước khi lưu.")
+        if changes['phone'] is None:
+            user.phone_verified_at,user.phone_verification_method=None,None
+    for field, value in changes.items():
+        setattr(user, field, value)
+    session.add(AuthAudit(user_id=user.id, event="PROFILE_UPDATED"))
+    session.commit()
+    session.refresh(user)
+    return user

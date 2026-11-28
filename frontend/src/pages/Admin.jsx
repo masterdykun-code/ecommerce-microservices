@@ -6,11 +6,13 @@ import Dashboard from './admin/Dashboard';
 import Products from './admin/Products';
 import Coupons from './admin/Coupons';
 import Reviews from './admin/Reviews';
+import AdminOrders from './admin/Orders';
+import Audit from './admin/Audit';
 import '../admin.css';
 
 const tabs = [
   ['overview', 'Tổng quan', BarChart3], ['products', 'Sản phẩm', Package],
-  ['coupons', 'Mã giảm giá', TicketPercent], ['reviews', 'Đánh giá', MessageSquare],
+  ['orders', 'Đơn hàng', Package], ['coupons', 'Mã giảm giá', TicketPercent], ['reviews', 'Đánh giá', MessageSquare], ['audit', 'Nhật ký', BarChart3],
 ];
 export default function Admin() {
   const store = useStore();
@@ -21,7 +23,7 @@ export default function Admin() {
   return <main className="shell admin-console">
     <div className="console-heading"><div><Link to="/" className="back-link"><ArrowLeft size={14}/>Trở lại cửa hàng</Link><p className="eyebrow">MỘC / QUẢN TRỊ CỬA HÀNG</p></div><span className="console-account">{store.session.user.email}</span></div>
     <div className="console-layout"><nav className="console-nav" aria-label="Quản trị cửa hàng">{tabs.map(([key, label, Icon]) => <button key={key} className={selected === key ? 'selected' : ''} aria-current={selected === key ? 'page' : undefined} onClick={() => setParams({ tab: key })}><Icon size={18}/>{label}</button>)}<p>Chăm chút cửa hàng,<br/>từ những điều nhỏ.</p></nav>
-      <div className="console-content" key={selected}>{selected === 'overview' ? <Dashboard/> : selected === 'products' ? <Products/> : selected === 'coupons' ? <Coupons/> : <Reviews/>}</div>
+      <div className="console-content" key={selected}>{selected === 'overview' ? <Dashboard/> : selected === 'products' ? <Products/> : selected === 'audit' ? <Audit/> : selected === 'orders' ? <AdminOrders/> : selected === 'coupons' ? <Coupons/> : <Reviews/>}</div>
     </div>
   </main>;
 }

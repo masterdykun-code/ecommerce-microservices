@@ -1,7 +1,7 @@
 import json
 import sys
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5, NAMESPACE_DNS
 
 import httpx
 import pytest
@@ -43,10 +43,17 @@ class CommerceBackend:
         self.before_product = None
         self.payment_mode = None
         self.commit_mode = None
+        self.phone_mode = None
+        self.cart_cleanup_mode = None
+        self.cart_completions = {}
 
     def __call__(self, request):
         path = request.url.path
         self.calls.append((request.method, path))
+        if path == "/internal/auth/phone-eligibility":
+            if self.phone_mode == "unavailable":return httpx.Response(503)
+            if self.phone_mode == "timeout":raise httpx.ReadTimeout('phone timeout',request=request)
+            return httpx.Response(200,json={'customer_id':request.url.params['customer_id'],'phone':request.url.params['phone'],'verified':self.phone_mode!='unverified'})
         if path == "/internal/payments":
             body = json.loads(request.content)
             if self.payment_mode == "timeout":
@@ -75,11 +82,32 @@ class CommerceBackend:
             if self.payment_mode == "invalid_data":
                 result = {"status": "ok"}
             return httpx.Response(201, json=result)
+        if path.endswith('/complete-checkout'):
+            body=json.loads(request.content)
+            if self.cart_cleanup_mode=='timeout':raise httpx.ReadTimeout('cart cleanup timeout',request=request)
+            if self.cart_cleanup_mode=='unavailable':return httpx.Response(503)
+            order_id=body['order_id']
+            record=self.cart_completions.get(order_id)
+            if record is None:
+                record={'order_id':order_id,'customer_id':path.split('/')[-2],'status':'APPLIED','removed_items':[]}
+                for line in body['items']:
+                    for item in list(self.cart_items):
+                        if item['product_id']==line['product_id']:
+                            removed=min(item['quantity'],line['quantity'])
+                            item['quantity']-=removed
+                            record['removed_items'].append({'product_id':line['product_id'],'quantity':removed})
+                            if item['quantity']==0:self.cart_items.remove(item)
+                self.cart_completions[order_id]=record
+            if self.cart_cleanup_mode=='lost_response':
+                self.cart_cleanup_mode=None
+                raise httpx.ReadTimeout('cleanup result lost',request=request)
+            if self.cart_cleanup_mode=='invalid':return httpx.Response(200,json={'status':'ok'})
+            return httpx.Response(200,json=record)
         if path.startswith("/internal/carts/"):
             if self.cart_timeout:
                 raise httpx.ReadTimeout("cart timeout", request=request)
             return httpx.Response(200, json={
-                "customer_id": path.rsplit("/", 1)[-1], "items": self.cart_items,
+                "customer_id": path.rsplit("/", 1)[-1], "items": [{**item,"generation":str(uuid5(NAMESPACE_DNS,str(item["product_id"]))),"added_through":item["quantity"]} for item in self.cart_items],
             })
         if path.startswith("/products/"):
             if self.before_product is not None:

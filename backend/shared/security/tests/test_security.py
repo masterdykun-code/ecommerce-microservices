@@ -78,3 +78,29 @@ def test_internal_routes_require_separate_token_and_fail_closed(client, monkeypa
     assert client.get("/internal", headers={"X-Internal-Token": "test-internal-token"}).status_code == 200
     monkeypatch.delenv("INTERNAL_API_TOKEN")
     assert client.get("/internal", headers={"X-Internal-Token": "test-internal-token"}).status_code == 503
+
+
+@pytest.mark.parametrize("state,expected", [("active", 200), ("revoked", 401), ("offline", 503), ("malformed", 503)])
+def test_session_introspection_fails_closed_and_checks_identity(state, expected, client, monkeypatch):
+    import io
+    import json
+    import urllib.request
+    import urllib.error
+    user_id = uuid4()
+    payload = dict(claims(user_id), jti=str(uuid4()))
+    token = jwt.encode(payload, JWT_KEY, algorithm="HS256")
+    monkeypatch.setenv("AUTH_SESSION_CHECK_URL", "http://auth.test/internal/auth/introspect")
+    class Reply(io.BytesIO):
+        pass
+    def inspect(request, timeout):
+        assert timeout == 3
+        assert json.loads(request.data)["token"] == token
+        assert request.get_header("X-internal-token") == "test-internal-token"
+        if state == "revoked":
+            raise urllib.error.HTTPError(request.full_url,401,"revoked",None,None)
+        if state == "offline":
+            raise urllib.error.URLError("unavailable")
+        body = [] if state == "malformed" else {"active":True,"user_id":str(user_id),"role":"customer"}
+        return Reply(json.dumps(body).encode())
+    monkeypatch.setattr(urllib.request,"urlopen",inspect)
+    assert client.get('/identity',headers={"Authorization":"Bearer "+token}).status_code == expected

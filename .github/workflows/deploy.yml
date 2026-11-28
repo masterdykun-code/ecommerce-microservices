@@ -1,0 +1,67 @@
+name: Deploy reviewed release to Linux VM
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Full 40-character commit SHA whose publish workflow succeeded
+        required: true
+permissions: {contents: read, actions: read}
+concurrency:
+  group: production-deployment
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        with:
+          script: |
+            const sha = process.env.RELEASE_SHA;
+            if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Full commit SHA required');
+            for (const workflow_id of ['ci.yml', 'publish.yml']) {
+              const {data} = await github.rest.actions.listWorkflowRuns({
+                ...context.repo, workflow_id, head_sha: sha, status: 'completed', per_page: 100
+              });
+              if (!data.workflow_runs.some(r => r.head_branch === 'develop' && r.conclusion === 'success'))
+                throw new Error(`Successful ${workflow_id} on develop is required for ${sha}`);
+            }
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy through verified SSH
+        env:
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_USER: ${{ vars.VM_USER }}
+          VM_PORT: ${{ vars.VM_PORT || '22' }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$VM_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$VM_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$VM_PORT" =~ ^[0-9]+$ ]]
+          [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9_./-]+$ ]]
+          test -n "$VM_SSH_KEY" && test -n "$VM_KNOWN_HOSTS"
+          key="$RUNNER_TEMP/deploy-key"
+          known="$RUNNER_TEMP/known-hosts"
+          trap 'rm -f "$key" "$known"' EXIT
+          umask 077
+          printf '%s\n' "$VM_SSH_KEY" > "$key"
+          printf '%s\n' "$VM_KNOWN_HOSTS" > "$known"
+          ssh -i "$key" -p "$VM_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known" "$VM_USER@$VM_HOST" "bash -s -- '$DEPLOY_PATH' '$RELEASE_SHA' '${IMAGE_PREFIX,,}'" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          git diff --quiet && git diff --cached --quiet
+          git fetch origin "$2"
+          git checkout --detach "$2"
+          python3 scripts/release.py deploy --tag "$2" --prefix "$3"
+          REMOTE

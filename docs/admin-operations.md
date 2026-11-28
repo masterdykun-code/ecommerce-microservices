@@ -39,7 +39,7 @@ Luồng sử dụng:
 7. Đơn đã tạo giữ nguyên mức giảm ngay cả khi admin sửa điều kiện, hết thời hạn mã hoặc tạm ngưng mã. Điều kiện mới áp dụng cho checkout mới.
 8. Giới hạn tổng mới thấp hơn số lượt đã dùng/đang giữ bị từ chối. Mã dùng tạm ngưng thay cho xóa để giữ liên kết lịch sử.
 
-Cửa hàng hiện chưa có worker tự hết hạn đơn giữ kho/lượt mã. Đơn chưa rõ kết quả cần retry để đối soát; đơn đã xác nhận chờ thanh toán có thể được chủ đơn hủy. Không tự trả lượt chỉ vì request HTTP bị timeout.
+Worker đã tự đối soát ý định đã lưu và hủy đơn chờ thanh toán hết hạn giữ hàng. Chỉ trả kho/lượt mã khi đã xác nhận kết quả; timeout tiếp tục được đối soát. Xem [tài khoản và vận hành mới](identity-and-operations.md).
 
 ## Đánh giá và bình luận
 

@@ -7,7 +7,7 @@ name = "commerce-security"
 version = "1.0.0"
 description = "JWT validation and internal API authentication shared by commerce services"
 requires-python = ">=3.11"
-dependencies = ["fastapi>=0.115,<1.0", "PyJWT>=2.10,<3.0"]
+dependencies = ["fastapi>=0.115,<1.0", "PyJWT>=2.10,<3.0", "prometheus-client>=0.23,<0.24"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

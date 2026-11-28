@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.catalog import CatalogClient, get_catalog_client
 from app.database import get_session
 from app.models import CartItem
-from app.schemas import CartItemRead, CartItemSet, CartRead
+from app.schemas import CartItemRead, CartItemSet, CartRead, InternalCartRead
 
 
 router = APIRouter()
@@ -30,7 +30,7 @@ def get_cart(
     return {"customer_id": customer_id, "items": items}
 
 
-@router.get("/internal/carts/{customer_id}", response_model=CartRead, dependencies=[Depends(require_internal_token)])
+@router.get("/internal/carts/{customer_id}", response_model=InternalCartRead, dependencies=[Depends(require_internal_token)])
 def get_internal_cart(customer_id: UUID, session: Session = Depends(get_session)) -> dict:
     """Order supplies the customer ID it already verified from its bearer token."""
     return get_cart(customer_id=customer_id, session=session)
@@ -65,6 +65,9 @@ def set_cart_item(
         )
         session.add(item)
     else:
+        difference = payload.quantity - item.quantity
+        item.added_total += max(0, difference)
+        item.removed_total += max(0, -difference)
         item.quantity = payload.quantity
 
     try:

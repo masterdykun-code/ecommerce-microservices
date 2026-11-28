@@ -10,7 +10,7 @@ Khóa JWT cần ít nhất 32 byte. Có thể sinh khóa rồi lưu vào `.env` 
 
 ```powershell
 python -c "import secrets; print(secrets.token_urlsafe(48))"
-docker compose up -d --build
+docker compose -f compose.yml -f compose.mail.yml up -d --build --wait
 docker compose ps
 ```
 
@@ -21,7 +21,7 @@ Giá trị mặc định trong Compose chỉ dùng cho demo local. Auth qua gate
 | API | Đầu vào/quyền | Kết quả |
 |---|---|---|
 | `POST /auth/register` | JSON `email`, `password` 12–128 ký tự | `201` với UUID, email, role `customer`; email đã có → `409`; đầu vào sai/role tự gán → `422` |
-| `POST /auth/login` | JSON `email`, `password` | `200` với `access_token`, `token_type: bearer`, `expires_in`; thông tin sai/tài khoản vô hiệu hóa → cùng lỗi `401` |
+| `POST /auth/login` | JSON `email`, `password` | `200` với `access_token`, `token_type: bearer`, `expires_in`; email chưa xác thực → `403`; thông tin sai/tài khoản vô hiệu hóa → cùng lỗi `401` |
 | `GET /auth/me` | `Authorization: Bearer <access_token>` | Tài khoản hiện tại; token sai/hết hạn/tài khoản không tồn tại hoặc bị khóa → `401` |
 | `GET /health` | Công khai | Kiểm tra Auth DB, trả `200` hoặc `503` |
 
@@ -71,3 +71,18 @@ Từ gốc, dùng `.venv` hiện có hoặc tạo mới, rồi cài dependencies
 Mỗi service chạy pytest trong tiến trình riêng vì các service đều có package `app`. Test Auth kiểm tra hash lưu trong DB, email trùng/chuẩn hóa, login, token, quyền đăng ký, CLI admin, health và cấu hình lỗi. Test security kiểm tra claim bắt buộc, chữ ký/thuật toán sai, hết hạn, role, giả header và token nội bộ. Test Order chạy sáu service qua HTTP thật, đăng ký/đăng nhập Auth, rồi đối chiếu dữ liệu SQL trên sáu SQLite database riêng. Xem [hướng dẫn xác minh toàn luồng](../../../docs/checkout-verification.md) cho PostgreSQL thật.
 
 Nguồn kỹ thuật: [FastAPI về JWT, PyJWT và Argon2](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/), [PyJWT về issuer, audience và claim bắt buộc](https://pyjwt.readthedocs.io/en/stable/usage.html).
+
+## Email, Google và phiên đăng nhập
+
+Tài khoản mới cần xác thực mã email trước khi đăng nhập. Đã có quên mật khẩu bằng mã dùng một lần, liên kết/đăng nhập Google và đăng xuất từng phiên/tất cả phiên. Reset mật khẩu thu hồi JWT cũ ở mọi service có kiểm tra phiên. Hướng dẫn Client ID, Authorized JavaScript origins, SMTP thật/Mailpit, API và cách kiểm tra nằm tại [tài khoản và vận hành](../../../docs/identity-and-operations.md). Tài khoản có trước migration được giữ nguyên và xem là đã xác thực; cần đăng nhập lại để nhận token có session ID.
+
+## Hồ sơ cá nhân và quên mật khẩu theo bước
+
+`PATCH /auth/me` chỉ sửa các trường hồ sơ của chủ phiên; không đổi email/role/trạng thái xác thực. Thông tin lưu PostgreSQL và được đọc lại qua `GET /auth/me`. Quên mật khẩu chỉ gửi mã cho email đã đăng ký (email lạ trả 404), xác nhận mã qua `/auth/password/verify-code` rồi dùng quyền reset một lần để tạo mật khẩu mới. Xem [hướng dẫn hồ sơ và API](../../../docs/identity-and-operations.md). Migration `0003_profile_recovery` chỉ thêm các cột nullable, giữ tài khoản và password hash hiện có.
+
+Xem [hướng dẫn giỏ hàng và xác nhận điện thoại](../../../docs/cart-and-phone-verification.md) để thử OTP local, kiểm tra tồn kho và trừ giỏ sau thanh toán.
+
+
+## Điện thoại duy nhất và thay số
+
+Migration `0005_unique_user_phone` chuẩn hóa số cũ và tạo unique index `uq_users_phone`; phát hiện trùng/không hợp lệ sẽ dừng trước khi sửa, cần giải quyết đúng chủ số. Nhiều user có thể chưa có số (NULL), nhưng một số không thể thuộc nhiều user. Request-code/verify kiểm tra chủ số; xung đột lúc commit trả 409 và rollback. Đổi số cần OTP mới, giữ số cũ khi mã sai/thất bại, giải phóng số cũ sau thành công. Tài khoản không hoạt động cũng không cho tài khoản khác dùng trùng số đang giữ.

@@ -1,0 +1,28 @@
+groups:
+  - name: commerce
+    rules:
+      - alert: ServiceUnavailable
+        expr: (max by(job)(up{job=~"commerce-.*"}) == 0) or absent(up{job="commerce-auth"}) or absent(up{job="commerce-product"}) or absent(up{job="commerce-cart"}) or absent(up{job="commerce-order"}) or absent(up{job="commerce-payment"}) or absent(up{job="commerce-review"}) or absent(up{job="commerce-worker"})
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "Service {{ $labels.job }} has no healthy replica"}
+      - alert: HighHttpErrorRate
+        expr: sum(rate(commerce_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(commerce_http_requests_total[5m])), 0.01) > 0.05
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "More than 5% HTTP requests failed"}
+      - alert: RecoveryBacklogStalled
+        expr: commerce_order_oldest_pending_seconds > 300
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "An order has awaited recovery for more than five minutes"}
+      - alert: RecoveryMetricsDatabaseUnavailable
+        expr: commerce_order_metrics_db_ok == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "Order backlog cannot be read from PostgreSQL"}
+      - alert: WorkerProgressStalled
+        expr: time() - commerce_worker_last_progress_timestamp_seconds > 120
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "Order worker has stopped making progress"}

@@ -1,7 +1,7 @@
 from collections import defaultdict
 from uuid import UUID
 
-from commerce_security import require_admin, require_internal_token
+from commerce_security import Principal, require_admin, require_internal_token
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -12,10 +12,10 @@ from app.models import (
     InventoryMovement,
     InventoryReservation,
     InventoryReservationItem,
-    Product,
+    Product, StockAdjustment, AdminAudit,
 )
 from app.schemas import (
-    ProductCreate,
+    ProductCreate, ProductReplace,
     ProductRead,
     ProductUpdate,
     StockConsumption,
@@ -77,62 +77,52 @@ def get_product(
 
 @router.post("/products", response_model=ProductRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin)])
 def create_product(
-    payload: ProductCreate, session: Session = Depends(get_session)
+    payload: ProductCreate, session: Session = Depends(get_session), actor: Principal = Depends(require_admin)
 ) -> Product:
     product = Product(**payload.model_dump())
     session.add(product)
+    session.flush()
+    session.add(AdminAudit(actor_id=actor.user_id, action="PRODUCT_CREATED", target_id=str(product.id), changed_fields=list(payload.model_fields_set)))
     session.commit()
     session.refresh(product)
     return product
 
 
-@router.put("/products/{product_id}", response_model=ProductRead, dependencies=[Depends(require_admin)])
-def replace_product(
-    payload: ProductCreate,
-    product_id: int = Path(gt=0),
-    session: Session = Depends(get_session),
-) -> Product:
-    product = session.get(Product, product_id)
+def _admin_update(session, product_id, values, expected_version, actor):
+    product = session.scalar(select(Product).where(Product.id == product_id).with_for_update().execution_options(populate_existing=True))
     if product is None:
-        raise HTTPException(status_code=404, detail="Product not found")
-    for field_name, value in payload.model_dump().items():
+        raise HTTPException(404, "Product not found")
+    if "stock" in values:
+        if expected_version != product.stock_version:
+            raise HTTPException(409, "Tồn kho đã thay đổi. Hãy tải lại sản phẩm trước khi điều chỉnh.")
+        session.add(StockAdjustment(product_id=product.id, actor_id=actor.user_id, before=product.stock, after=values["stock"]))
+        product.stock_version += 1
+    session.add(AdminAudit(actor_id=actor.user_id, action="PRODUCT_UPDATED", target_id=str(product.id), changed_fields=sorted(values)))
+    for field_name, value in values.items():
         setattr(product, field_name, value)
     session.commit()
     session.refresh(product)
     return product
 
 
-@router.patch("/products/{product_id}", response_model=ProductRead, dependencies=[Depends(require_admin)])
-def update_product(
-    payload: ProductUpdate,
-    product_id: int = Path(gt=0),
-    session: Session = Depends(get_session),
-) -> Product:
-    product = session.get(Product, product_id)
-    if product is None:
-        raise HTTPException(status_code=404, detail="Product not found")
-    for field_name, value in payload.model_dump(exclude_unset=True).items():
-        setattr(product, field_name, value)
-    session.commit()
-    session.refresh(product)
-    return product
+@router.put("/products/{product_id}", response_model=ProductRead)
+def replace_product(payload: ProductReplace, product_id: int = Path(gt=0),
+    session: Session = Depends(get_session), actor: Principal = Depends(require_admin)):
+    return _admin_update(session, product_id, payload.model_dump(exclude={"expected_stock_version"}), payload.expected_stock_version, actor)
 
 
-@router.patch("/products/{product_id}/stock", response_model=ProductRead, dependencies=[Depends(require_admin)])
-def set_product_stock(
-    payload: ProductUpdate,
-    product_id: int = Path(gt=0),
-    session: Session = Depends(get_session),
-) -> Product:
-    if "stock" not in payload.model_fields_set or len(payload.model_fields_set) != 1:
-        raise HTTPException(status_code=422, detail="Only the stock field is accepted")
-    product = session.get(Product, product_id)
-    if product is None:
-        raise HTTPException(status_code=404, detail="Product not found")
-    product.stock = payload.stock  # validated as a non-negative integer
-    session.commit()
-    session.refresh(product)
-    return product
+@router.patch("/products/{product_id}", response_model=ProductRead)
+def update_product(payload: ProductUpdate, product_id: int = Path(gt=0),
+    session: Session = Depends(get_session), actor: Principal = Depends(require_admin)):
+    return _admin_update(session, product_id, payload.model_dump(exclude_unset=True, exclude={"expected_stock_version"}), payload.expected_stock_version, actor)
+
+
+@router.patch("/products/{product_id}/stock", response_model=ProductRead)
+def set_product_stock(payload: ProductUpdate, product_id: int = Path(gt=0),
+    session: Session = Depends(get_session), actor: Principal = Depends(require_admin)):
+    if payload.model_fields_set != {"stock", "expected_stock_version"}:
+        raise HTTPException(422, "Only stock and expected_stock_version are accepted")
+    return _admin_update(session, product_id, {"stock": payload.stock}, payload.expected_stock_version, actor)
 
 
 @router.post("/internal/stock/consume", response_model=ProductRead, dependencies=[Depends(require_internal_token)])
@@ -161,7 +151,7 @@ def consume_stock(
             Product.stock >= payload.quantity,
         )
         .values(
-            stock=Product.stock - payload.quantity,
+            stock=Product.stock - payload.quantity, stock_version=Product.stock_version + 1,
             updated_at=func.now(),
         )
     )
@@ -266,7 +256,7 @@ def reserve_stock(
         result = session.execute(
             update(Product)
             .where(Product.id == product_id, Product.stock >= quantity)
-            .values(stock=Product.stock - quantity, updated_at=func.now())
+            .values(stock=Product.stock - quantity, stock_version=Product.stock_version + 1, updated_at=func.now())
         )
         if result.rowcount == 0:
             product_exists = session.scalar(
@@ -369,7 +359,7 @@ def release_stock_reservation(
         result = session.execute(
             update(Product)
             .where(Product.id == item.product_id)
-            .values(stock=Product.stock + item.quantity, updated_at=func.now())
+            .values(stock=Product.stock + item.quantity, stock_version=Product.stock_version + 1, updated_at=func.now())
         )
         if result.rowcount == 0:
             session.rollback()
@@ -387,7 +377,7 @@ def release_stock_reservation(
 
 @router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin)])
 def delete_product(
-    product_id: int = Path(gt=0), session: Session = Depends(get_session)
+    product_id: int = Path(gt=0), session: Session = Depends(get_session), actor: Principal = Depends(require_admin)
 ) -> Response:
     product = session.scalar(
         select(Product).where(Product.id == product_id).with_for_update()
@@ -408,6 +398,7 @@ def delete_product(
     )
     if active_reservation is not None:
         raise HTTPException(status_code=409, detail="Product has an active stock reservation")
+    session.add(AdminAudit(actor_id=actor.user_id, action="PRODUCT_DELETED", target_id=str(product.id), changed_fields=[]))
     session.delete(product)
     session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

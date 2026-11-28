@@ -40,3 +40,5 @@ export function recoveryOutcome(order, saved) {
   if (order.payment_status === 'FAILED') return 'failure';
   return saved || null;
 }
+
+export const FULFILLMENT_STATES = { UNFULFILLED: 'Chờ xử lý', PACKING: 'Đang đóng gói', SHIPPED: 'Đang giao hàng', DELIVERED: 'Đã giao hàng' };

@@ -19,7 +19,7 @@ Các API `/orders` yêu cầu `Authorization: Bearer <access_token>` do Auth c�
 
 | API | Nội dung | Kết quả |
 |---|---|---|
-| `POST /orders/checkout` | Body `{}`, header `Idempotency-Key` từ 1–128 ký tự | `201` khi tạo xong đơn mới; `200` khi tiếp tục hoặc đọc lại cùng đơn đã giữ kho |
+| `POST /orders/checkout` | Body `shipping` (full_name, phone, address, city), coupon_code tùy chọn, header `Idempotency-Key` từ 1–128 ký tự | `201` khi tạo xong đơn mới; `200` khi tiếp tục hoặc đọc lại cùng đơn đã giữ kho |
 | `GET /orders?offset=0&limit=50` | Danh sách đơn của người dùng hiện tại | `200`, tối đa 100 đơn/trang |
 | `GET /orders/{order_id}` | Chi tiết đơn, sản phẩm và đơn giá đã chụp | `200`; `404` nếu không tồn tại hoặc thuộc người khác |
 | `POST /orders/{order_id}/retry-checkout` | Body `{}`; chủ đơn xác nhận lại checkout bằng key đã lưu trên server | `200` khi `PENDING_PAYMENT`; `404` nếu không sở hữu đơn, `409` nếu đã kết thúc hoặc sang thanh toán; không tạo đơn/giữ kho lần hai |
@@ -90,11 +90,17 @@ Các test SQLite không xác minh được khóa hàng và các tình huống c�
 ## Giới hạn của bước này
 
 - Payment đang mô phỏng kết quả đồng bộ; chưa có cổng thanh toán thật, callback, hoàn tiền hoặc giao hàng. Không có API cho client tự ghi trạng thái.
-- Giỏ được giữ nguyên sau checkout và thanh toán. Cần thiết kế xóa đúng các dòng đã mua, tránh xóa sản phẩm vừa thêm trong lúc thanh toán.
+- Giỏ được giữ trong khi chờ thanh toán. Sau PAID/SUCCEEDED, Cart trừ đúng đơn vị snapshot một lần; worker tiếp tục nếu Cart gián đoạn và giữ nguyên hàng thêm sau checkout.
 - Giá được chụp lúc bắt đầu checkout; đọc giá và giữ kho là hai HTTP request riêng. Retry dùng giá đã chụp. Nếu cần giá đồng bộ tuyệt đối với thời điểm giữ kho, Catalog phải hỗ trợ báo giá/phiên bản giá trong cùng transaction giữ kho.
-- Chưa có tự hết hạn giữ kho hay worker phục hồi nền. Cần retry checkout/hủy/pay theo đúng trạng thái khi service phục hồi; đơn chưa có kết quả cuối vẫn có thể giữ hàng lâu. Đối soát và tự hết hạn là phần cần bổ sung.
+- Đã có worker tự đối soát và hết hạn đơn chưa bắt đầu thanh toán. Timeout vẫn giữ trạng thái chờ cho đến khi kết quả được xác nhận; xem hướng dẫn vận hành mới.
 - Demo quy ước currency chung `VND`; chưa có chuyển đổi tiền tệ hoặc nhiều lần thanh toán cho một đơn.
 
 ## Promotions and paid-order reporting
 
 Checkout accepts an optional `coupon_code` in addition to the existing Idempotency-Key. Orders retain `subtotal_amount`, `discount_amount`, `coupon_code`, `total_amount` after discount and `paid_at`; Payment receives only the server-calculated total. `app/coupons.py` reserves one use in the Order transaction and settles it with the confirmed order outcome. `app/reporting.py` groups paid orders by day/week/month/year in Vietnam time. Admin routes are under `/orders/admin/...`; see [operations documentation](../../../docs/admin-operations.md) for API, constraints and test commands. Migration `0003_promotions_reporting` preserves previous order amounts and marks inferred historical paid timestamps.
+
+## Nhận hàng, thời hạn và giao hàng
+
+Đơn mới cần shipping và lưu snapshot cùng hạn giữ kho. Worker phục hồi ý định đã lưu, chỉ hoàn kho/lượt mã sau xác nhận. Admin có danh sách đơn, chuyển giao hàng tuần tự và lịch sử tách khỏi trạng thái thanh toán. API, cấu hình, test và cách xử lý đơn cũ tại [tài khoản và vận hành](../../../docs/identity-and-operations.md).
+
+Xem [hướng dẫn giỏ hàng và xác nhận điện thoại](../../../docs/cart-and-phone-verification.md) để thử OTP local, kiểm tra tồn kho và trừ giỏ sau thanh toán.

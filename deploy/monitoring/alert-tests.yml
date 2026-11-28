@@ -1,0 +1,412 @@
+{
+  "rule_files": [
+    "alerts.yml"
+  ],
+  "evaluation_interval": "1m",
+  "tests": [
+    {
+      "name": "healthy services",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "up{job=\"commerce-auth\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-product\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-cart\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-order\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-payment\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-review\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-worker\"}",
+          "values": "1+0x10"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5m",
+          "alertname": "ServiceUnavailable",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "service DOWN",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "up{job=\"commerce-auth\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-product\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-cart\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-payment\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-review\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-worker\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-order\"}",
+          "values": "0+0x10"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5m",
+          "alertname": "ServiceUnavailable",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "commerce-order",
+                "severity": "critical"
+              },
+              "exp_annotations": {
+                "summary": "Service commerce-order has no healthy replica"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "DNS target disappeared",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "up{job=\"commerce-auth\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-product\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-order\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-payment\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-review\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-worker\"}",
+          "values": "1+0x10"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5m",
+          "alertname": "ServiceUnavailable",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "commerce-cart",
+                "severity": "critical"
+              },
+              "exp_annotations": {
+                "summary": "Service commerce-cart has no healthy replica"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "one replica remains healthy",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "up{job=\"commerce-auth\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-cart\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-order\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-payment\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-review\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-worker\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-product\",instance=\"a\"}",
+          "values": "0+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-product\",instance=\"b\"}",
+          "values": "1+0x10"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5m",
+          "alertname": "ServiceUnavailable",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "worker stopped progressing",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "up{job=\"commerce-auth\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-product\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-cart\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-order\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-payment\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-review\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-worker\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "commerce_worker_last_progress_timestamp_seconds",
+          "values": "0+0x10"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5m",
+          "alertname": "WorkerProgressStalled",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "severity": "critical"
+              },
+              "exp_annotations": {
+                "summary": "Order worker has stopped making progress"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "order recovery too old",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "up{job=\"commerce-auth\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-product\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-cart\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-order\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-payment\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-review\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-worker\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "commerce_order_oldest_pending_seconds",
+          "values": "600+0x10"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5m",
+          "alertname": "RecoveryBacklogStalled",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "severity": "warning"
+              },
+              "exp_annotations": {
+                "summary": "An order has awaited recovery for more than five minutes"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "order database query failed",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "up{job=\"commerce-auth\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-product\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-cart\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-order\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-payment\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-review\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-worker\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "commerce_order_metrics_db_ok",
+          "values": "0+0x10"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5m",
+          "alertname": "RecoveryMetricsDatabaseUnavailable",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "severity": "critical"
+              },
+              "exp_annotations": {
+                "summary": "Order backlog cannot be read from PostgreSQL"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sustained HTTP errors",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "up{job=\"commerce-auth\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-product\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-cart\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-order\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-payment\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-review\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "up{job=\"commerce-worker\"}",
+          "values": "1+0x10"
+        },
+        {
+          "series": "commerce_http_requests_total{status=\"500\"}",
+          "values": "0+10x10"
+        },
+        {
+          "series": "commerce_http_requests_total{status=\"200\"}",
+          "values": "0+100x10"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "5m",
+          "alertname": "HighHttpErrorRate",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "severity": "warning"
+              },
+              "exp_annotations": {
+                "summary": "More than 5% HTTP requests failed"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -15,3 +15,9 @@ frontend/playwright-report/
 .agents/
 .codex/
 .aws/
+
+backups/
+media/
+
+.deploy/
+results/

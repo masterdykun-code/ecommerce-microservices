@@ -1,9 +1,10 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+import os
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String,
+    JSON, BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, Numeric, String,
     UniqueConstraint, Uuid, func, false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -24,11 +25,22 @@ class Order(Base):
         CheckConstraint("payment_status IS NULL OR payment_status IN ('SUCCEEDED', 'FAILED')", name="ck_orders_payment_status"),
         CheckConstraint("payment_outcome IS NULL OR payment_outcome IN ('success', 'failure')", name="ck_orders_payment_outcome"),
         CheckConstraint("total_amount > 0", name="ck_orders_total_positive"),
+        CheckConstraint("fulfillment_status IN ('UNFULFILLED', 'PACKING', 'SHIPPED', 'DELIVERED')", name="ck_orders_fulfillment"),
         Index("ix_orders_customer_created", "customer_id", "created_at"),
         Index("ix_orders_paid_at", "paid_at"),
         CheckConstraint("subtotal_amount > 0 AND discount_amount >= 0 AND total_amount = subtotal_amount - discount_amount", name="ck_orders_amount_breakdown"),
     )
 
+    cart_cleanup_status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING", server_default="PENDING")
+    cart_cleanup_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    cart_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    shipping: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    fulfillment_status: Mapped[str] = mapped_column(String(20), nullable=False, default="UNFULFILLED", server_default="UNFULFILLED")
+    tracking_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    courier: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    cancellation_reason: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    checkout_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True,
+        default=lambda: datetime.now(timezone.utc)+timedelta(minutes=int(os.getenv("ORDER_HOLD_MINUTES", "30"))))
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     customer_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -71,6 +83,8 @@ class OrderItem(Base):
     product_name: Mapped[str] = mapped_column(String(200), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    cart_generation: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    cart_added_through: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     order: Mapped[Order] = relationship(back_populates="items")
 
 
@@ -110,3 +124,25 @@ class CouponUsage(Base):
     status: Mapped[str] = mapped_column(String(10), nullable=False, default="RESERVED")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
+class OrderEvent(Base):
+    __tablename__ = "order_events"
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("orders.id"), nullable=False, index=True)
+    actor_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    action: Mapped[str] = mapped_column(String(60), nullable=False)
+    previous_state: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    new_state: Mapped[str] = mapped_column(String(30), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AdminAudit(Base):
+    __tablename__ = "admin_audit"
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    actor_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    action: Mapped[str] = mapped_column(String(60), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    changed_fields: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

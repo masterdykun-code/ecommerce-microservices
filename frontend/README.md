@@ -38,7 +38,7 @@ Mật khẩu admin được nhập tương tác, không có tài khoản/mật k
 
 API thay đổi kèm giao diện: Product thêm `category`, `image_url`, query `category`; Order thêm `POST /orders/{id}/retry-checkout` body `{}` để chủ đơn tiếp tục **cùng** thao tác đã lưu. API kiểm tra quyền và trạng thái trên server. Không tạo đơn mới khi khôi phục đơn đang chờ.
 
-JWT lưu trong `sessionStorage`, không lưu mật khẩu; đăng xuất/xóa phiên khi token không hợp lệ. Thanh toán chỉ báo thành công khi `status=PAID` **và** `payment_status=SUCCEEDED`. `HTTP 200` với `PAYMENT_FAILED` vẫn là thất bại. Khóa checkout/lựa chọn thanh toán giữ trong phiên để thử lại cùng thao tác khi mất phản hồi. Giỏ không tự xóa sau thanh toán: chỉ dọn khi người dùng bấm rõ ràng. Tiền tính bằng số nguyên phần trăm trên giao diện; tổng server mới là số có thẩm quyền.
+JWT lưu trong `sessionStorage`, không lưu mật khẩu; đăng xuất/xóa phiên khi token không hợp lệ. Thanh toán chỉ báo thành công khi `status=PAID` **và** `payment_status=SUCCEEDED`. `HTTP 200` với `PAYMENT_FAILED` vẫn là thất bại. Khóa checkout/lựa chọn thanh toán giữ trong phiên để thử lại cùng thao tác khi mất phản hồi. Sau thanh toán PAID/SUCCEEDED, server trừ các đơn vị đã mua khỏi giỏ một lần; hàng thêm sau checkout được giữ lại. Cart mất kết nối không đảo trạng thái thanh toán: worker cập nhật lại và giao diện báo đang chờ. Tiền tính bằng số nguyên phần trăm trên giao diện; tổng server mới là số có thẩm quyền.
 
 Đây là phạm vi đồ án: thanh toán demo, chưa có vận chuyển thực, upload ảnh, quên mật khẩu hay refresh token. Danh sách sản phẩm được tải theo các trang 100 rồi lọc/sắp xếp phía client, phù hợp catalog nhỏ; catalog lớn cần tìm kiếm/lọc/sắp xếp và phân trang trên server. Mỗi lần tải giỏ hiện đọc thêm chi tiết từng sản phẩm; giỏ lớn cần API batch. Trước khi triển khai công khai cần HTTPS và kiểm thử PostgreSQL theo tài liệu gốc.
 
@@ -83,3 +83,18 @@ Xác minh thủ công:
 ## Quản trị doanh thu, ưu đãi và bình luận
 
 Khu quản trị mới có bốn mục; xem [hướng dẫn vận hành](../docs/admin-operations.md) để biết cách tính doanh thu, giữ/trả lượt mã, quyền phản hồi và cách kiểm tra. Giao diện hiển thị dữ liệu từ Order/Review API, có trạng thái lỗi/rỗng và hỗ trợ điện thoại. Mã giảm giá được kiểm tra trong giỏ và xác nhận lại khi checkout; đơn và thanh toán hiển thị tiền hàng, giảm giá và tổng sau giảm. Trang sản phẩm có lọc sao, bình luận và phản hồi riêng của Mộc.
+
+
+## Tìm tên sản phẩm, xem thêm và thanh đầu trang
+
+- Ô tìm kiếm mở dropdown theo **tên**, có ảnh/giá và hỗ trợ tiếng Việt không dấu. Dùng ↑/↓ rồi Enter để mở sản phẩm; Enter khi chưa chọn gợi ý mở trang kết quả. Escape, bấm ra ngoài hoặc chuyển trang sẽ đóng dropdown.
+- Dropdown và danh sách trang chủ hiển thị 8 sản phẩm đầu, mỗi lần **Xem thêm** thêm tối đa 8, giữ các món đã hiện. Nút tự ẩn khi hết; danh sách chính trở về 8 khi đổi danh mục/từ khóa/sắp xếp. Catalog chỉ có 8 sản phẩm thì không hiện nút.
+- Header ghim ở đầu màn hình khi cuộn trên desktop và mobile; các liên kết đến khu vực sản phẩm chừa khoảng cho header. Dropdown có vùng cuộn riêng để không vượt màn hình.
+- Phân trang hiển thị này dùng catalog mà Store đã tải (API theo các trang 100); chưa thay API/backend thành phân trang 8 trên server. Với catalog lớn cần bổ sung API lọc/sắp xếp phía server.
+- `tests/browser/catalog.spec.js` kiểm tra 25 sản phẩm giả lập riêng trong context trình duyệt, không thêm dữ liệu giả vào PostgreSQL đang dùng; kiểm tra 8→16→24→25, bộ lọc, tìm không dấu, bàn phím và cuộn trên màn hình 390px/1440px.
+
+Không còn dãy số trang 1, 2, 3…; danh sách chỉ mở thêm từng 8 bằng **Xem thêm**. URL cũ có `trang` vẫn hiển thị 8 sản phẩm đầu an toàn.
+
+## Số điện thoại của tài khoản
+
+Mỗi số chỉ dùng cho một tài khoản, kể cả cách nhập 09… và +84… tương đương. Đổi số tại Hồ sơ cá nhân: nhập số khác còn trống, gửi mã và xác nhận. Số cũ được giữ cho đến khi mã mới đúng; sau đổi thành công số cũ có thể được tài khoản khác xác nhận. Số đã được dùng trả 409 và không tạo mã mới. Xem [hướng dẫn OTP](../docs/cart-and-phone-verification.md).

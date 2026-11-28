@@ -1,4 +1,5 @@
 import os
+from commerce_security.observability import request_headers
 
 import httpx
 from fastapi import HTTPException, status
@@ -16,7 +17,7 @@ class CatalogClient:
         try:
             response = httpx.get(
                 f"{self.base_url}/products/{product_id}",
-                timeout=self.timeout_seconds,
+                timeout=self.timeout_seconds, headers=request_headers(),
             )
         except (httpx.TimeoutException, httpx.RequestError) as exc:
             raise HTTPException(

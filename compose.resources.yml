@@ -1,0 +1,71 @@
+services:
+  auth-service:
+    cpus: 1.0
+    mem_limit: 384m
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  auth-db:
+    cpus: 1.0
+    mem_limit: 256m
+    pids_limit: 256
+  product-service:
+    cpus: 1.0
+    mem_limit: 384m
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  product-db:
+    cpus: 1.0
+    mem_limit: 256m
+    pids_limit: 256
+  cart-service:
+    cpus: 1.0
+    mem_limit: 384m
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  cart-db:
+    cpus: 1.0
+    mem_limit: 256m
+    pids_limit: 256
+  order-service:
+    cpus: 1.0
+    mem_limit: 384m
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  order-db:
+    cpus: 1.0
+    mem_limit: 256m
+    pids_limit: 256
+  payment-service:
+    cpus: 1.0
+    mem_limit: 384m
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  payment-db:
+    cpus: 1.0
+    mem_limit: 256m
+    pids_limit: 256
+  review-service:
+    cpus: 1.0
+    mem_limit: 384m
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  review-db:
+    cpus: 1.0
+    mem_limit: 256m
+    pids_limit: 256
+  order-worker:
+    cpus: 1.0
+    mem_limit: 384m
+    pids_limit: 256
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  gateway:
+    cpus: 1.0
+    mem_limit: 128m
+    pids_limit: 256

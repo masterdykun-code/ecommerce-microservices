@@ -1,6 +1,11 @@
+import json
+import urllib.request
+import urllib.error
+
 import os
 import secrets
 from dataclasses import dataclass
+from .observability import request_headers
 from typing import Literal
 from uuid import UUID
 
@@ -16,6 +21,7 @@ bearer = HTTPBearer(auto_error=False)
 class Principal:
     user_id: UUID
     role: Literal["customer", "admin"]
+    session_id: UUID | None = None
 
 
 def jwt_settings() -> tuple[str, str, str]:
@@ -49,7 +55,33 @@ def get_principal(credentials: HTTPAuthorizationCredentials | None = Depends(bea
             raise ValueError("Invalid token lifetime")
     except (jwt.InvalidTokenError, ValueError, TypeError, KeyError) as error:
         raise unauthorized() from error
-    return Principal(user_id=user_id, role=role)
+    session_id = None
+    if claims.get("jti"):
+        try:
+            session_id = UUID(claims["jti"])
+        except (ValueError, TypeError):
+            raise unauthorized()
+    session_url = os.getenv("AUTH_SESSION_CHECK_URL", "")
+    if session_url:
+        if session_id is None:
+            raise unauthorized()
+        request = urllib.request.Request(session_url,
+            data=json.dumps({"token": credentials.credentials}).encode(), method="POST",
+            headers={"Content-Type": "application/json", "X-Internal-Token": os.getenv("INTERNAL_API_TOKEN", ""), **request_headers()})
+        try:
+            with urllib.request.urlopen(request, timeout=3) as response:
+                state = json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code == 401:
+                raise unauthorized()
+            raise HTTPException(503, "Authentication service is unavailable") from error
+        except (OSError, ValueError) as error:
+            raise HTTPException(503, "Authentication service is unavailable") from error
+        if not isinstance(state, dict):
+            raise HTTPException(503, "Authentication service returned invalid session data")
+        if state.get("active") is not True or state.get("user_id") != str(user_id) or state.get("role") != role:
+            raise unauthorized()
+    return Principal(user_id=user_id, role=role, session_id=session_id)
 
 
 def get_customer_id(principal: Principal = Depends(get_principal)) -> UUID:

@@ -85,11 +85,19 @@ Các lời gọi giữ/chốt/nhả tồn kho và tạo payment cần idempotenc
 - Payment hiện chỉ mô phỏng, không nhận/lưu dữ liệu thẻ hoặc gọi provider. Khi tích hợp cổng thật cần thay outcome demo bằng giao dịch và webhook được xác thực.
 - Không công khai cổng PostgreSQL hoặc các route `/internal/...` ra Internet.
 
-JWT hiện dùng khóa HS256 chung để cấu hình đồ án đơn giản; các service xác minh đều giữ khóa ký nên chưa cách ly quyền phát token. Access token mặc định 30 phút, chưa có refresh/revocation. Role và trạng thái tài khoản ở các service nghiệp vụ chỉ cập nhật khi dùng token mới; xem [Auth](../backend/services/auth/README.md) về giới hạn và hướng chuyển sang public key. Compose mặc định chỉ publish gateway trên localhost:8080; backend không có cổng host. Nginx phục vụ React cùng origin, giới hạn login/register, loại header nội bộ/định danh client tự gửi và chặn `/internal/*`. HTTPS cần bổ sung khi triển khai công khai.
+JWT dùng khóa HS256 chung để đồ án dễ cấu hình; service xác minh vẫn giữ khóa ký nên chưa cách ly quyền phát token. Access token mặc định 30 phút, có session ID và kiểm tra thu hồi qua Auth introspection; đổi mật khẩu/logout vô hiệu phiên cũ. Chưa có refresh-token flow. Khi Auth không trả lời, route được bảo vệ fail closed; đây cũng là dependency cần giám sát. Hướng triển khai lớn hơn là khóa bất đối xứng/JWKS và chính sách cache thu hồi có thời hạn.
+
+Compose local chỉ publish gateway ở localhost:8080. Cloud thêm Caddy HTTPS phía trước; backend/database không publish port host. Mỗi database có internal network riêng, service sở hữu kết nối với network đó và backend network. Prometheus truy cập `/metrics` nội bộ; Nginx không cho trình duyệt gọi `/metrics` hay `/internal/*`.
 
 ## Trạng thái hiện thực trong workspace
 
-Workspace có React + Vite (`frontend/`), Nginx (`gateway/`), Auth, Product, Cart, Order, Payment demo và Review trong `backend/services/`. Compose dựng sáu API cùng sáu PostgreSQL database riêng, cộng gateway; gateway build và phục vụ web, mặc định chỉ gateway có cổng host. Luồng đã có trên giao diện: đăng ký/đăng nhập → admin tạo sản phẩm → customer thêm giỏ → checkout giữ kho → thanh toán thành công/chốt kho hoặc thất bại/trả kho → review sản phẩm đã thanh toán, cùng retry và hủy đơn chưa thanh toán. Product có danh mục và URL ảnh; dữ liệu mẫu khi backend chưa chạy được ghi nhãn và không cho mua. Chưa có tự hết hạn giữ kho, worker đối soát hoặc hoàn tiền; dọn giỏ sau mua cần thao tác rõ ràng của người dùng. Docker build API và gateway dùng context gốc. Xem [frontend](../frontend/README.md), [Review](../backend/services/review/README.md), [Gateway](../gateway/README.md) và [hướng dẫn kiểm tra checkout](checkout-verification.md).
+React/Vite ở `frontend/`, Nginx ở `gateway/`, sáu service ở `backend/services/`, mã security/telemetry chung ở `backend/shared/security/`. Catalog vẫn có đường dẫn code `product` để tương thích project. Mỗi service có PostgreSQL và Alembic riêng. ID customer/product/order là liên kết logic xuyên service, không có foreign key xuyên database.
+
+Luồng đã có: xác thực email/Google → xác minh điện thoại → hồ sơ/địa chỉ → thêm giỏ → checkout lấy giá server và giữ kho → Payment mock → chốt/trả kho → cập nhật trạng thái → dọn đúng snapshot giỏ → đánh giá sản phẩm đã mua. Order điều phối qua HTTP; Payment trả kết quả cho lời gọi đó, chưa có callback/webhook từ provider. Payment/inventory/cleanup đều idempotent.
+
+Order worker chạy tiến trình riêng, dùng cùng code và Order DB. Worker phục hồi các intent chưa xong, nhả hold hết hạn và retry dọn giỏ của đơn đã PAID. Checkout snapshot giá/địa chỉ/thế hệ giỏ, không lấy lại giá từ frontend khi trả tiền. Trạng thái giao hàng tách khỏi trạng thái thanh toán. Product lưu URL ảnh trong PostgreSQL; ảnh upload nằm volume backend product_media, ảnh mẫu tĩnh có thể nằm frontend. Volume ảnh dùng chung cho các replica trên cùng VM.
+
+Monitoring dùng Prometheus/Grafana/Alertmanager, request ID truyền qua các lời gọi HTTP. Release có CI, image theo SHA/digest, migration tách riêng, backup/restore thử trước nâng cấp; offsite backup cần cấu hình S3. Xem [triển khai](cloud-deployment.md), [giám sát](monitoring.md) và [lab lỗi/chia tải](cloud-experiments.md). Chưa có cổng thanh toán thật, hoàn tiền, broker hay kiến trúc chịu mất cả VM.
 
 ## Khuyến mãi và báo cáo vận hành
 

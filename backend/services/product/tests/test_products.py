@@ -68,13 +68,13 @@ def test_update_and_stock_management_reject_negative_inventory(client):
     assert updated.json()["name"] == "Updated Keyboard"
     assert updated.json()["price"] == "99.00"
 
-    assert client.patch(f"/products/{product_id}/stock", json={"stock": 0}).json()["stock"] == 0
+    assert client.patch(f"/products/{product_id}/stock", json={"stock": 0, "expected_stock_version": product["stock_version"]}).json()["stock"] == 0
     assert client.patch(f"/products/{product_id}/stock", json={"stock": -1}).status_code == 422
     assert client.patch(f"/products/{product_id}", json={"stock": -1}).status_code == 422
 
     replaced = client.put(
         f"/products/{product_id}",
-        json={"name": "Replacement", "description": None, "price": "10.00", "stock": 3},
+        json={"name": "Replacement", "description": None, "price": "10.00", "stock": 3, "expected_stock_version": 1},
     )
     assert replaced.status_code == 200
     assert replaced.json()["name"] == "Replacement"
@@ -84,7 +84,7 @@ def test_update_and_stock_management_reject_negative_inventory(client):
 def test_update_rejects_empty_patch_and_missing_product(client):
     product = create_product(client).json()
     assert client.patch(f"/products/{product['id']}", json={}).status_code == 422
-    assert client.patch("/products/999", json={"stock": 2}).status_code == 404
+    assert client.patch("/products/999", json={"stock": 2, "expected_stock_version": 0}).status_code == 404
 
 
 def test_internal_stock_consumption_is_atomic_and_never_negative(client, db_session):

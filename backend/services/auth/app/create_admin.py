@@ -21,7 +21,7 @@ def main() -> None:
     except ValueError:
         raise SystemExit("Invalid email or password length; account was not created")
     with SessionLocal() as session:
-        session.add(User(email=str(payload.email), password_hash=password_hash.hash(password), role="admin"))
+        session.add(User(email=str(payload.email), password_hash=password_hash.hash(password), role="admin", is_email_verified=True))
         try:
             session.commit()
         except IntegrityError:

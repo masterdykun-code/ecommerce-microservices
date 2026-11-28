@@ -1,0 +1,20 @@
+# Local-only email delivery. Inbox UI: http://127.0.0.1:8025
+services:
+  mailpit:
+    networks: [backend]
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  auth-service:
+    environment:
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: "Moc <no-reply@moc.local>"
+      SMTP_STARTTLS: "false"
+      SMTP_SSL: "false"
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""

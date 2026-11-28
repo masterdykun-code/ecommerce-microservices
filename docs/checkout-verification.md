@@ -7,7 +7,7 @@ Hướng dẫn này kiểm tra Nginx → Auth/Product/Cart/Order/Payment demo �
 Mở Docker Desktop hoặc Docker Engine, tạo `.env` từ `.env.example` nếu chưa có. Với `.env` cũ, bổ sung `REVIEW_*`, `GATEWAY_*`, `AUTH_RATE_LIMIT`, `AUTH_*`, `JWT_SECRET_KEY`, `ACCESS_TOKEN_MINUTES`, `PAYMENT_*` và `INTERNAL_API_TOKEN` từ file mẫu. Dùng khóa JWT ngẫu nhiên ít nhất 32 byte, chung cho sáu API; token nội bộ là một giá trị khác, chung cho Product/Cart/Order/Payment/Review. Chạy từ thư mục gốc:
 
 ```powershell
-docker compose up -d --build
+docker compose -f compose.yml -f compose.mail.yml up -d --build --wait
 docker compose ps
 docker compose exec gateway nginx -t
 Invoke-RestMethod http://localhost:8080/health
@@ -19,7 +19,7 @@ Invoke-RestMethod http://localhost:8080/health/auth
 Invoke-RestMethod http://localhost:8080/health/review
 ```
 
-Cả 13 container phải healthy. `/health` chỉ xác nhận Nginx còn phản hồi; `/health/{service}` mới kiểm tra API và DB tương ứng. Nếu migration/khởi động lỗi, xem `docker compose logs gateway auth-service product-service cart-service order-service payment-service review-service`. Migration tự chạy và Review có database riêng; không cần xóa volume cũ. Docker build API và gateway dùng context gốc; Dockerfile API nằm trong `backend/services/` và cài package `backend/shared/security`, gateway dùng `gateway/Dockerfile` để build frontend.
+Cả 15 container (gồm worker và Mailpit) phải healthy. `/health` chỉ xác nhận Nginx còn phản hồi; `/health/{service}` mới kiểm tra API và DB tương ứng. Nếu migration/khởi động lỗi, xem `docker compose logs gateway auth-service product-service cart-service order-service payment-service review-service`. Migration tự chạy và Review có database riêng; không cần xóa volume cũ. Docker build API và gateway dùng context gốc; Dockerfile API nằm trong `backend/services/` và cài package `backend/shared/security`, gateway dùng `gateway/Dockerfile` để build frontend.
 
 Swagger cùng origin ở `/docs/auth`, `/docs/product`, `/docs/cart`, `/docs/order`, `/docs/payment`, `/docs/review`. Cấu hình mặc định không publish các cổng 8001–8006; debug trực tiếp cần `docker compose -f compose.yml -f compose.debug.yml up -d --build`. Dùng lại cấu hình mặc định cho các bước qua gateway bên dưới.
 
@@ -50,6 +50,14 @@ $customerBody = @{
 } | ConvertTo-Json
 $registered = Invoke-RestMethod -Method Post -Uri http://localhost:8080/auth/register `
     -ContentType application/json -Body $customerBody
+$emailBody = @{ email = $registered.email } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/auth/email/request-code `
+    -ContentType application/json -Body $emailBody
+# Mo http://127.0.0.1:8025, lay ma 6 chu so cua email vua dang ky.
+$verificationCode = Read-Host 'Ma xac thuc email'
+$verifyBody = @{ email = $registered.email; code = $verificationCode } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/auth/email/verify `
+    -ContentType application/json -Body $verifyBody
 $customerLogin = Invoke-RestMethod -Method Post -Uri http://localhost:8080/auth/login `
     -ContentType application/json -Body $customerBody
 $customerId = $registered.id
@@ -63,8 +71,10 @@ $product = Invoke-RestMethod -Method Post -Uri http://localhost:8080/products `
 Invoke-RestMethod http://localhost:8080/products
 Invoke-RestMethod -Method Put -Uri "http://localhost:8080/cart/items/$($product.id)" `
     -Headers $checkoutHeaders -ContentType application/json -Body '{"quantity":2}'
+# Xác nhận điện thoại bằng OTP local trên hồ sơ trước bước này (xem cart-and-phone-verification.md).
+$checkoutBody = @{ shipping = @{ full_name = 'Nguyen Van A'; phone = '0901234567'; address = '123 Nguyen Trai'; city = 'Ho Chi Minh' } } | ConvertTo-Json -Depth 3
 $order = Invoke-RestMethod -Method Post -Uri http://localhost:8080/orders/checkout `
-    -Headers $checkoutHeaders -ContentType application/json -Body '{}'
+    -Headers $checkoutHeaders -ContentType application/json -Body $checkoutBody
 $order
 Invoke-RestMethod "http://localhost:8080/products/$($product.id)"
 ```
@@ -91,7 +101,7 @@ docker compose exec -T auth-db psql -U auth -d auth_db -c "SELECT id, email, rol
 
 ```powershell
 $retry = Invoke-RestMethod -Method Post -Uri http://localhost:8080/orders/checkout `
-    -Headers $checkoutHeaders -ContentType application/json -Body '{}'
+    -Headers $checkoutHeaders -ContentType application/json -Body $checkoutBody
 if ($retry.id -ne $order.id) { throw 'Retry created a different order' }
 Invoke-RestMethod -Method Post -Uri "http://localhost:8080/orders/$($order.id)/cancel" -Headers $checkoutHeaders
 Invoke-RestMethod -Method Post -Uri "http://localhost:8080/orders/$($order.id)/cancel" -Headers $checkoutHeaders
@@ -102,7 +112,7 @@ Trước khi hủy, retry phải giữ đúng UUID và không trừ kho lần ha
 
 ## 5. Hết hàng và service không phản hồi
 
-Tạo sản phẩm khác bằng JWT admin có stock `1`, đăng ký/đăng nhập customer mới, thêm quantity `1` vào giỏ rồi đặt stock về `0` bằng `PATCH /products/{id}/stock` với JWT admin. Checkout bằng JWT customer và key mới phải trả `409`; database không có đơn thành công hoặc giữ hàng cho giỏ đó. Đây là kiểm tra lại kho sau khi thêm giỏ.
+Tạo sản phẩm khác bằng JWT admin có stock `1`, đăng ký/đăng nhập customer mới, thêm quantity `1` vào giỏ rồi đặt stock về `0` bằng `PATCH /products/{id}/stock` với JWT admin và `expected_stock_version` vừa đọc. Checkout bằng JWT customer và key mới phải trả `409`; database không có đơn thành công hoặc giữ hàng cho giỏ đó. Đây là kiểm tra lại kho sau khi thêm giỏ.
 
 Với giỏ còn hàng và key mới, chạy `docker compose stop product-service`, gọi checkout và kiểm tra `503`; sau đó `docker compose start product-service` và retry cùng key. Dừng service trước khi đọc giá sẽ không tạo đơn. Nếu timeout xảy ra ở bước giữ kho, đơn sẽ còn `CHECKOUT_PENDING` và response chứa order ID; retry phải dùng lại UUID này. Tình huống phản hồi giữ kho bị mất sau khi Catalog đã commit được kiểm tra tự động trong `test_checkout.py`.
 
@@ -117,7 +127,7 @@ Khi kiểm tra cạnh tranh trên PostgreSQL, gửi đồng thời checkout cùn
 ```powershell
 $checkoutHeaders['Idempotency-Key'] = [guid]::NewGuid().ToString()
 $paidOrder = Invoke-RestMethod -Method Post -Uri http://localhost:8080/orders/checkout `
-    -Headers $checkoutHeaders -ContentType application/json -Body '{}'
+    -Headers $checkoutHeaders -ContentType application/json -Body $checkoutBody
 $paid = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/orders/$($paidOrder.id)/pay" `
     -Headers $checkoutHeaders -ContentType application/json -Body '{"outcome":"success"}'
 $paid
@@ -128,12 +138,12 @@ Invoke-RestMethod -Uri "http://localhost:8080/payments/$($paid.payment_id)" -Hea
 Invoke-RestMethod "http://localhost:8080/products/$($product.id)"
 ```
 
-Mong đợi đơn `PAID`, payment `SUCCEEDED`, tổng tiền `24.50`, currency `VND`, tồn kho bằng `3`. Gửi lại không sinh giao dịch hoặc trừ kho lần hai. Tiếp tục cùng giỏ quantity `2`, key mới, để mô phỏng một đơn thanh toán thất bại:
+Mong đợi đơn `PAID`, payment `SUCCEEDED`, tổng tiền `24.50`, currency `VND`, tồn kho bằng `3`. Gửi lại không sinh giao dịch hoặc trừ kho lần hai. Thêm lại sản phẩm vào giỏ quantity `2`, key mới, để mô phỏng một đơn thanh toán thất bại:
 
 ```powershell
 $checkoutHeaders['Idempotency-Key'] = [guid]::NewGuid().ToString()
 $failedOrder = Invoke-RestMethod -Method Post -Uri http://localhost:8080/orders/checkout `
-    -Headers $checkoutHeaders -ContentType application/json -Body '{}'
+    -Headers $checkoutHeaders -ContentType application/json -Body $checkoutBody
 $failed = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/orders/$($failedOrder.id)/pay" `
     -Headers $checkoutHeaders -ContentType application/json -Body '{"outcome":"failure"}'
 $failed
@@ -154,7 +164,7 @@ docker compose exec -T product-db psql -U product -d product_db -c "SELECT order
 docker compose exec -T product-db psql -U product -d product_db -c "SELECT id, stock FROM products WHERE id = $($product.id);"
 ```
 
-Mỗi đơn có đúng một giao dịch; ID, số tiền và currency giữa Order/Payment phải khớp. Reservation tương ứng là `COMMITTED` cho đơn thành công, `RELEASED` cho đơn thất bại. Giỏ vẫn được giữ nguyên sau mua trong phiên bản này.
+Mỗi đơn có đúng một giao dịch; ID, số tiền và currency giữa Order/Payment phải khớp. Reservation tương ứng là `COMMITTED` cho đơn thành công, `RELEASED` cho đơn thất bại. Sau PAID/SUCCEEDED, giỏ trừ các đơn vị snapshot một lần; thất bại giữ giỏ. Xem [quy tắc trừ giỏ và OTP](cart-and-phone-verification.md).
 
 ## 7. Payment hoặc Catalog không phản hồi khi thanh toán
 
@@ -262,3 +272,7 @@ Nginx portable chính thức đã tải vào `.tools` để kiểm thử; thư m
 Tổng cộng **154 test trong phạm vi Review/Order/Gateway đạt**, không có test gateway bị skip. HTTP test chạy sáu API thật, migration trên sáu SQLite file và kiểm tra qua cả Nginx lẫn cổng trực tiếp. Đã đối chiếu row review, customer, rating, order reference, điểm trung bình sau sửa/xóa và trạng thái mua hàng; kiểm tra giả header, review lặp, đơn chưa thanh toán/thất bại, admin moderation, proof sai dù HTTP 200 và service timeout.
 
 Docker Engine vẫn chưa chạy nên chưa áp dụng migration hoặc kiểm tra cạnh tranh trên PostgreSQL thật. Khi Docker sẵn sàng, chạy các lệnh ở bước 8 và thử POST review đồng thời: chỉ một dòng cho cặp customer/product, các request còn lại `409`, summary không tăng lặp. Kiểm thử bằng SQLite/Nginx Windows không thay thế bước kiểm tra Linux/PostgreSQL.
+
+## Phần mở rộng đã có
+
+Google, xác thực/quên mật khẩu bằng mã, phiên thu hồi được, hạn giữ kho, worker, giao hàng, ảnh upload và audit: [hướng dẫn mới](identity-and-operations.md). Kiểm tra cạnh tranh PostgreSQL bằng `check_postgres_inventory.py`, `check_postgres_identity.py`, `check_postgres_promotions.py` trong backend/testsupport.

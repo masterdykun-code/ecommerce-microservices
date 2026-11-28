@@ -1,0 +1,30 @@
+# Linux VM: docker compose -f compose.yml -f compose.cloud.yml up -d --build
+services:
+  edge:
+    networks: [backend]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN to your public domain}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL for certificate notices}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      gateway:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  auth-service:
+    environment:
+      AUTH_COOKIE_SECURE: "true"
+      APP_ENV: "production"
+  gateway:
+    environment:
+      TRUSTED_PROXY_CIDR: ${BACKEND_SUBNET:-172.30.10.0/24}
+volumes:
+  caddy_data:
+  caddy_config:

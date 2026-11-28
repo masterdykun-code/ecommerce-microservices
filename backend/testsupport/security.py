@@ -16,6 +16,12 @@ def security_environment(monkeypatch):
     monkeypatch.setenv("JWT_AUDIENCE", "cloud-ecommerce")
     monkeypatch.setenv("INTERNAL_API_TOKEN", INTERNAL_TOKEN)
     monkeypatch.setenv("ACCESS_TOKEN_MINUTES", "30")
+    monkeypatch.setenv("EMAIL_VERIFICATION_REQUIRED", "false")
+    monkeypatch.setenv("REQUIRE_SHIPPING_ADDRESS", "false")
+    monkeypatch.setenv("REQUIRE_VERIFIED_PHONE", "false")
+    monkeypatch.setenv("SMS_BACKEND", "local")
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.delenv("AUTH_SESSION_CHECK_URL", raising=False)
 
 
 def claims(user_id: UUID, role="customer") -> dict:

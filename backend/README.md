@@ -23,7 +23,7 @@ Các lệnh dưới đây chạy tại thư mục chứa `compose.yml`, `fronten
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
-docker compose up -d --build
+docker compose -f compose.yml -f compose.mail.yml up -d --build --wait
 docker compose exec auth-service python -m app.create_admin --email admin@example.com
 ```
 
@@ -52,29 +52,18 @@ Tài liệu service: [Auth](services/auth/README.md), [Product](services/product
 
 `gateway/`, `frontend/`, `scripts/`, `docs/` và các file Compose ở gốc phục vụ toàn project. Ảnh minh họa vẫn nằm trong `frontend/public/images/`; Product chỉ lưu `image_url`, chưa có API upload ảnh.
 
-## Kết quả kiểm tra sau khi tổ chức lại thư mục
+## Kết quả kiểm tra hiện tại
 
-Đã đối chiếu 217 file ngay sau khi di chuyển để xác nhận nội dung được giữ nguyên, sau đó cập nhật các đường dẫn cấu hình/tài liệu cần thiết. Kiểm tra mã nguồn sau cùng xác nhận các file nghiệp vụ và migration không bị thay đổi trong lần sắp xếp này.
-
-| Phạm vi | Kết quả thực tế |
-|---|---|
-| Shared security | 19 passed |
-| Auth | 15 passed |
-| Product | 30 passed |
-| Cart | 10 passed |
-| Payment | 17 passed |
-| Review | 38 passed |
-| Order | 78 passed |
-| Gateway | 40 passed |
-| Tổng tám suite Python | **247 passed** |
-| Frontend unit tests | 5 passed |
-| Browser qua sáu API và Nginx thật | 7 passed; pytest wrapper 1 passed, 1 skipped do biến thể direct không phục vụ web |
-| Frontend production build | Passed |
-| `pip check`, import package từ vị trí mới | Passed |
-| Compose thường/debug và đường dẫn Dockerfile/COPY | Passed |
-
-Các test tích hợp dùng SQLite tạm và Nginx native Windows, không sử dụng dữ liệu PostgreSQL hiện hữu. Docker Engine chưa hoạt động (`docker_engine` named pipe không tồn tại), nên chưa build/chạy image Linux hoặc kiểm tra PostgreSQL qua Compose. Có cảnh báo deprecation sẵn có từ Starlette/Alembic và cảnh báo Docker CLI không đọc được config người dùng; các kiểm tra kể trên đều hoàn thành thành công.
+Đã build/chạy Docker Linux, áp dụng migration, kiểm tra PostgreSQL cạnh tranh và SMTP, chạy 321 test backend/gateway/HTTP/script, 8 test frontend và 12 kịch bản trình duyệt. Xem [kết quả thực tế và phạm vi còn cần xác minh](../docs/implementation-verification.md). Có hướng dẫn chạy toàn bộ bằng `python scripts/run-tests.py --browser`.
 
 ## Quản trị vận hành
 
 Order sở hữu mã giảm giá, lượt giữ/dùng/trả và snapshot tiền hàng/giảm giá/tổng thanh toán; khóa PostgreSQL đảm bảo hạn mức khi có yêu cầu đồng thời. Báo cáo chỉ cộng đơn đã thanh toán, theo paid_at và múi giờ cửa hàng. Review có danh sách quản trị, đánh giá của bản thân, lọc sao và phản hồi cửa hàng. Xem [quy tắc, API và kiểm thử](../docs/admin-operations.md).
+
+## Tài khoản, tồn kho và đơn hàng
+
+Auth có Google Identity Services, xác thực email, mã reset dùng một lần và phiên có thể thu hồi. Product có stock_version, lịch sử điều chỉnh kho và upload ảnh lưu volume; Order có snapshot nhận hàng, hạn giữ kho, worker đối soát và lịch sử giao hàng. Product/Order/Review lưu nhật ký quản trị trong database riêng. Xem [API, cấu hình SMTP/Google và cách xác minh](../docs/identity-and-operations.md), [Cloud/backup/restore](../docs/cloud-deployment.md).
+
+## Hồ sơ khách hàng
+
+Trang `/tai-khoan` cập nhật hồ sơ lưu trong Auth DB và điền sẵn địa chỉ checkout. Email chưa đăng ký không được gửi mã quên mật khẩu; giao diện chỉ mở mật khẩu mới sau khi mã được xác nhận. Chi tiết trong [hướng dẫn tài khoản](../docs/identity-and-operations.md).

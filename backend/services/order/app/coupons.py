@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.clients import CommerceClient, DependencyError, get_commerce_client
 from app.database import get_session
-from app.models import Coupon, CouponUsage, Order
+from app.models import AdminAudit, Coupon, CouponUsage, Order
 from app.schemas import CouponCreate, CouponCodeRequest, CouponPage, CouponPreview, CouponRead, CouponStatusUpdate
 
 router = APIRouter()
@@ -148,12 +148,14 @@ def list_coupons(
 
 
 @router.post("/orders/admin/coupons", response_model=CouponRead, status_code=201, dependencies=[Depends(require_admin)])
-def create_coupon(payload: CouponCreate, session: Session = Depends(get_session)):
+def create_coupon(payload: CouponCreate, session: Session = Depends(get_session), actor=Depends(require_admin)):
     values = payload.model_dump()
     values["code"] = values.pop("coupon_code")
     coupon = Coupon(**values)
     session.add(coupon)
     try:
+        session.flush()
+        session.add(AdminAudit(actor_id=actor.user_id, action="COUPON_CREATED", target_id=str(coupon.id), changed_fields=list(values)))
         session.commit()
     except IntegrityError as error:
         session.rollback()
@@ -170,7 +172,7 @@ def locked_coupon(session, coupon_id):
 
 
 @router.put("/orders/admin/coupons/{coupon_id}", response_model=CouponRead, dependencies=[Depends(require_admin)])
-def update_coupon(coupon_id: UUID, payload: CouponCreate, session: Session = Depends(get_session)):
+def update_coupon(coupon_id: UUID, payload: CouponCreate, session: Session = Depends(get_session), actor=Depends(require_admin)):
     coupon = locked_coupon(session, coupon_id)
     if payload.kind != coupon.kind:
         raise HTTPException(409, "Loại giảm được giữ cố định; hãy tạo mã mới nếu cần đổi loại.")
@@ -179,6 +181,7 @@ def update_coupon(coupon_id: UUID, payload: CouponCreate, session: Session = Dep
     counts = coupon_counts(session, coupon.id)
     if payload.usage_limit is not None and payload.usage_limit < sum(counts.get(state, 0) for state in LIVE_USAGE):
         raise HTTPException(409, "Giới hạn mới thấp hơn số lượt đã dùng và đang giữ.")
+    session.add(AdminAudit(actor_id=actor.user_id, action="COUPON_UPDATED", target_id=str(coupon.id), changed_fields=sorted(payload.model_fields_set)))
     for field, value in payload.model_dump(exclude={"coupon_code"}).items():
         setattr(coupon, field, value)
     session.commit()
@@ -187,8 +190,9 @@ def update_coupon(coupon_id: UUID, payload: CouponCreate, session: Session = Dep
 
 
 @router.patch("/orders/admin/coupons/{coupon_id}/status", response_model=CouponRead, dependencies=[Depends(require_admin)])
-def coupon_status(coupon_id: UUID, payload: CouponStatusUpdate, session: Session = Depends(get_session)):
+def coupon_status(coupon_id: UUID, payload: CouponStatusUpdate, session: Session = Depends(get_session), actor=Depends(require_admin)):
     coupon = locked_coupon(session, coupon_id)
+    session.add(AdminAudit(actor_id=actor.user_id, action="COUPON_STATUS_CHANGED", target_id=str(coupon.id), changed_fields=["is_active"]))
     coupon.is_active = payload.is_active
     session.commit()
     session.refresh(coupon)

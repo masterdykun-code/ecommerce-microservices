@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.clients import PurchaseClient, get_purchase_client
 from app.database import get_session
-from app.models import Review
+from app.models import Review, AdminAudit
 from app.schemas import ReviewCreate, ReviewRead, ReviewSummary, ReviewUpdate, ReviewReply, ReviewAdminPage
 
 
@@ -83,6 +83,7 @@ def reply_review(
     session: Session = Depends(get_session),
 ):
     review = _review(session, review_id, lock=True)
+    session.add(AdminAudit(actor_id=principal.user_id, action="REVIEW_REPLIED", target_id=str(review.id), changed_fields=["reply_comment"]))
     review.reply_comment, review.reply_by = payload.comment, principal.user_id
     review.replied_at = datetime.now(timezone.utc)
     session.commit()
@@ -91,8 +92,9 @@ def reply_review(
 
 
 @router.delete("/reviews/{review_id}/reply", response_model=ReviewRead, dependencies=[Depends(require_admin)])
-def delete_reply(review_id: UUID, session: Session = Depends(get_session)):
+def delete_reply(review_id: UUID, session: Session = Depends(get_session), principal=Depends(require_admin)):
     review = _review(session, review_id, lock=True)
+    session.add(AdminAudit(actor_id=principal.user_id, action="REVIEW_REPLY_DELETED", target_id=str(review.id), changed_fields=["reply_comment"]))
     review.reply_comment, review.reply_by, review.replied_at = None, None, None
     session.commit()
     session.refresh(review)
@@ -159,6 +161,7 @@ def delete_review(
     review = _review(session, review_id, lock=True)
     if review.customer_id != principal.user_id and principal.role != "admin":
         raise HTTPException(status_code=404, detail="Review not found")
+    session.add(AdminAudit(actor_id=principal.user_id, action="REVIEW_DELETED", target_id=str(review.id), changed_fields=[]))
     session.delete(review)
     session.commit()
     return Response(status_code=204)

@@ -18,9 +18,9 @@ export async function request(path, { token, method = 'GET', body, headers = {},
   try {
     const response = await fetch(path, {
       method, signal: controller.signal,
-      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      headers: { ...(body !== undefined && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: body instanceof FormData ? body : JSON.stringify(body) } : {}),
     });
     let payload = null;
     if (response.status !== 204) {
@@ -40,7 +40,8 @@ export async function request(path, { token, method = 'GET', body, headers = {},
 }
 
 export function errorText(error) {
-  if (error.status === 409 && /[À-ỹĐđ]/.test(error.message)) return error.message;
+  if (/[À-ỹĐđ]/.test(error.message)) return error.message;
+  if (error.message === 'EMAIL_NOT_VERIFIED') return 'Vui lòng xác thực email bằng mã trước khi đăng nhập.';
   if (/Invalid email or password/i.test(error.message)) return 'Email hoặc mật khẩu chưa đúng.';
   if (error.status === 401) return 'Phiên đăng nhập đã hết. Bạn đăng nhập lại nhé.';
   if (error.status === 429) return 'Bạn thử hơi nhanh rồi. Vui lòng chờ một phút rồi thử lại.';

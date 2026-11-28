@@ -14,3 +14,9 @@ async def validation_error(request: Request, error: RequestValidationError):
     # Validation messages must not echo passwords or rejected credential bodies.
     details = [{"loc": item["loc"], "type": item["type"], "msg": item["msg"]} for item in error.errors()]
     return JSONResponse(status_code=422, content={"detail": details})
+
+from app.phone import router as phone_router
+app.include_router(phone_router)
+
+from commerce_security.observability import instrument
+instrument(app, "auth")

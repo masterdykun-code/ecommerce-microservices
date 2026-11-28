@@ -15,7 +15,7 @@ def validate_image_url(value: Any) -> Any:
         raise ValueError("image_url must be a URL or a local image path")
     value = value.strip()
     parsed = urlsplit(value)
-    if value.startswith("/images/") and "\\" not in value and ".." not in parsed.path.split("/"):
+    if value.startswith(("/images/", "/products/media/")) and "\\" not in value and ".." not in parsed.path.split("/"):
         return value
     if parsed.scheme in ("http", "https") and parsed.netloc and not parsed.username and not parsed.password:
         return value
@@ -30,7 +30,7 @@ class ProductCreate(BaseModel):
     category: str = Field(default="Khác", min_length=1, max_length=80)
     image_url: str | None = Field(default=None, max_length=2000)
     price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
-    stock: int = Field(default=0, ge=0)
+    stock: int = Field(default=0, ge=0, le=2147483647, strict=True)
 
     @field_validator("name", "category", mode="before")
     @classmethod
@@ -43,6 +43,10 @@ class ProductCreate(BaseModel):
         return validate_image_url(value)
 
 
+class ProductReplace(ProductCreate):
+    expected_stock_version: int = Field(ge=0, strict=True)
+
+
 class ProductUpdate(BaseModel):
     """Partial update schema; omitted values stay unchanged."""
 
@@ -53,7 +57,8 @@ class ProductUpdate(BaseModel):
     category: str | None = Field(default=None, min_length=1, max_length=80)
     image_url: str | None = Field(default=None, max_length=2000)
     price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
-    stock: int | None = Field(default=None, ge=0)
+    stock: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
+    expected_stock_version: int | None = Field(default=None, ge=0, strict=True)
 
     @field_validator("name", "category", mode="before")
     @classmethod
@@ -72,6 +77,10 @@ class ProductUpdate(BaseModel):
         for field_name in ("name", "price", "stock", "category"):
             if field_name in self.model_fields_set and getattr(self, field_name) is None:
                 raise ValueError(f"{field_name} cannot be null")
+        if "stock" in self.model_fields_set and self.expected_stock_version is None:
+            raise ValueError("expected_stock_version is required when changing stock")
+        if "expected_stock_version" in self.model_fields_set and "stock" not in self.model_fields_set:
+            raise ValueError("expected_stock_version requires stock")
         return self
 
 
@@ -119,5 +128,6 @@ class ProductRead(BaseModel):
     image_url: str | None
     price: Decimal
     stock: int
+    stock_version: int
     created_at: datetime
     updated_at: datetime

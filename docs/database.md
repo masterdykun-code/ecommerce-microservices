@@ -43,7 +43,7 @@ erDiagram
 
 - `order_items.product_name`, `unit_price` là bản chụp. Đổi tên/giá sản phẩm không làm đổi đơn cũ.
 - `orders.shipping`, mã giảm giá và `shipping_fee` giữ thông tin tại lúc đặt.
-- `payment_sessions` theo dõi phiên đang chờ; `payments` là kết quả thu tiền cuối. Đơn mock cũ có thể có payment mà không có phiên VNPAY.
+- `payment_sessions` theo dõi phiên đang chờ và lưu `merchant_code` của merchant tạo phiên. Đổi merchant không làm phiên cũ chuyển sang bộ khóa mới. `payments` là kết quả thu tiền cuối. Đơn mock cũ có thể có payment mà không có phiên VNPAY.
 - `orders.payment_status` phục vụ xử lý đơn. Payment vẫn sở hữu sổ giao dịch; hai bên được kiểm tra qua API.
 - `cart_completions` và biên nhận kho chống trừ giỏ/trừ kho lặp. Không dọn chúng như cache.
 

@@ -39,6 +39,23 @@ if args.cloud:
         issues.append("Public payment requires VNPAY Sandbox; mock is development-only")
     if not payment.get("VNPAY_TMN_CODE") or not payment.get("VNPAY_HASH_SECRET"):
         issues.append("Configure VNPAY_TMN_CODE and VNPAY_HASH_SECRET")
+    for key, path in (("VNPAY_PAYMENT_URL", "/paymentv2/vpcpay.html"),
+                      ("VNPAY_QUERY_URL", "/merchant_webapi/api/transaction"),
+                      ("VNPAY_LEGACY_PAYMENT_URL", "/paymentv2/vpcpay.html"),
+                      ("VNPAY_LEGACY_QUERY_URL", "/merchant_webapi/api/transaction")):
+        value = payment.get(key)
+        if not value:
+            continue
+        parts = urlsplit(value)
+        if (parts.scheme != "https" or parts.netloc not in {"sandbox.vnpayment.vn", "sandbox.vnpaytest.vn"}
+                or parts.path != path or parts.query or parts.fragment):
+            issues.append("Payment: use an official Sandbox endpoint for " + key)
+    previous_code = payment.get("VNPAY_LEGACY_TMN_CODE", "")
+    previous_secret = payment.get("VNPAY_LEGACY_HASH_SECRET", "")
+    if bool(previous_code) != bool(previous_secret):
+        issues.append("Previous merchant requires both its code and signing key")
+    if previous_code and previous_code == payment.get("VNPAY_TMN_CODE"):
+        issues.append("Previous merchant must have a different terminal code")
     if urlsplit(payment.get("VNPAY_RETURN_URL", "")).scheme != "https":
         issues.append("Public VNPAY return URL must use HTTPS")
     notification=config["services"].get("notification-worker",{}).get("environment",{})

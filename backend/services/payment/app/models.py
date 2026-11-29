@@ -46,6 +46,7 @@ class PaymentSession(Base):
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="VND")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="PENDING")
     client_ip: Mapped[str] = mapped_column(String(45), nullable=False)
+    merchant_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     provider_transaction_id: Mapped[str | None] = mapped_column(
         String(100), nullable=True, unique=True
     )

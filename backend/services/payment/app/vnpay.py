@@ -42,13 +42,41 @@ def provider():
     return os.getenv("PAYMENT_PROVIDER", "mock")
 
 
-def settings():
+SANDBOX_HOSTS = {"sandbox.vnpayment.vn", "sandbox.vnpaytest.vn"}
+
+
+def endpoint_for(merchant_code=None, *, query=False):
+    previous = merchant_code and merchant_code != os.getenv("VNPAY_TMN_CODE", "").strip()
+    prefix = "VNPAY_LEGACY_" if previous else "VNPAY_"
+    key = prefix + ("QUERY_URL" if query else "PAYMENT_URL")
+    value = os.getenv(key, "").strip() or (QUERY_URL if query else PAY_URL)
+    parts = urlsplit(value)
+    expected_path = "/merchant_webapi/api/transaction" if query else "/paymentv2/vpcpay.html"
+    if (
+        parts.scheme != "https"
+        or parts.netloc not in SANDBOX_HOSTS
+        or parts.path != expected_path
+        or parts.query
+        or parts.fragment
+    ):
+        raise HTTPException(503, "Địa chỉ cổng VNPAY Sandbox chưa hợp lệ.")
+    return value
+
+
+def settings(merchant_code=None):
     if provider() != "vnpay_sandbox":
         raise HTTPException(409, "Thanh toán VNPAY Sandbox chưa được bật.")
     terminal, secret = (
         os.getenv("VNPAY_TMN_CODE", "").strip(),
         os.getenv("VNPAY_HASH_SECRET", "").strip(),
     )
+    if merchant_code and merchant_code != terminal:
+        previous = os.getenv("VNPAY_LEGACY_TMN_CODE", "").strip()
+        if merchant_code != previous:
+            raise HTTPException(503, "Merchant của phiên thanh toán chưa được cấu hình.")
+        terminal, secret = previous, os.getenv("VNPAY_LEGACY_HASH_SECRET", "").strip()
+    endpoint_for(merchant_code)
+    endpoint_for(merchant_code, query=True)
     return_url = os.getenv("VNPAY_RETURN_URL", "http://localhost:8080/thanh-toan/ket-qua")
     parts = urlsplit(return_url)
     safe = parts.scheme == "https" or (
@@ -113,7 +141,7 @@ def encoded_amount(amount):
 
 
 def payment_url(record):
-    terminal, secret, return_url = settings()
+    terminal, secret, return_url = settings(getattr(record, "merchant_code", None))
     params = {
         "vnp_Version": "2.1.0",
         "vnp_Command": "pay",
@@ -130,7 +158,13 @@ def payment_url(record):
         "vnp_ExpireDate": utc(record.expires_at).astimezone(VN_TIME).strftime("%Y%m%d%H%M%S"),
     }
     data = canonical(params)
-    return PAY_URL + "?" + data + "&vnp_SecureHash=" + digest(data, secret)
+    return (
+        endpoint_for(getattr(record, "merchant_code", None))
+        + "?"
+        + data
+        + "&vnp_SecureHash="
+        + digest(data, secret)
+    )
 
 
 class QueryError(HTTPException):
@@ -167,7 +201,8 @@ def server_ip():
 
 def query_transaction(record):
     """Only an authenticated terminal result can resolve a missing IPN."""
-    terminal, secret, _ = settings()
+    merchant_code = getattr(record, "merchant_code", None)
+    terminal, secret, _ = settings(merchant_code)
     values = {
         "vnp_RequestId": uuid4().hex,
         "vnp_Version": "2.1.0",
@@ -191,7 +226,7 @@ def query_transaction(record):
         values["vnp_TransactionNo"] = transaction_no
     try:
         with httpx.Client(timeout=httpx.Timeout(5, connect=3), follow_redirects=False) as client:
-            response = client.post(QUERY_URL, json=values)
+            response = client.post(endpoint_for(merchant_code, query=True), json=values)
             response.raise_for_status()
             result = response.json()
         if not isinstance(result, dict):

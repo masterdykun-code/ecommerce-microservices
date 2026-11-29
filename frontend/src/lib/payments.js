@@ -2,7 +2,7 @@ export function vnpayRedirect(value) {
   const url = new URL(value);
   if (
     url.protocol !== 'https:' ||
-    url.host !== 'sandbox.vnpayment.vn' ||
+    !['sandbox.vnpayment.vn', 'sandbox.vnpaytest.vn'].includes(url.host) ||
     url.pathname !== '/paymentv2/vpcpay.html' ||
     url.username ||
     url.password

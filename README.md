@@ -2,6 +2,8 @@
 
 Đồ án thương mại điện tử môn Điện toán đám mây. Giao diện React + Vite, backend FastAPI, PostgreSQL và Nginx; chạy bằng Docker Compose.
 
+Bản demo cloud: **https://mocdongian.duckdns.org**. Kết quả triển khai và các mục cần xác minh xem [tài liệu kiểm chứng](docs/implementation-verification.md#triển-khai-aws-và-minh-chứng-ngày-29112026).
+
 ## Chức năng
 
 - Đăng ký, đăng nhập Google, xác thực email, quên mật khẩu và sửa hồ sơ.

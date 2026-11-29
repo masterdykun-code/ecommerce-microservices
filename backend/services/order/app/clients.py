@@ -295,7 +295,7 @@ class CommerceClient:
             url = urlsplit(result.payment_url)
             if (
                 url.scheme != "https"
-                or url.netloc != "sandbox.vnpayment.vn"
+                or url.netloc not in {"sandbox.vnpayment.vn", "sandbox.vnpaytest.vn"}
                 or url.path != "/paymentv2/vpcpay.html"
             ):
                 raise DependencyError(502, "Unexpected payment redirect")

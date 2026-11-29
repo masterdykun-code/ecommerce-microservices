@@ -42,3 +42,20 @@ def test_public_email_phone_flow_requires_secure_smtp_and_account_match_but_no_s
     else:
         runpy.run_path(str(script),run_name='__main__')
         assert 'Configuration checks passed' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("changes", [
+    {"VNPAY_PAYMENT_URL": "https://sandbox.vnpaytest.vn.evil.example/paymentv2/vpcpay.html"},
+    {"VNPAY_QUERY_URL": "http://sandbox.vnpayment.vn/merchant_webapi/api/transaction"},
+    {"VNPAY_LEGACY_PAYMENT_URL": "https://evil.example/paymentv2/vpcpay.html"},
+    {"VNPAY_LEGACY_TMN_CODE": "OLDTEST"},
+    {"VNPAY_LEGACY_TMN_CODE": "TESTSHOP", "VNPAY_LEGACY_HASH_SECRET": "previous-test-key"},
+])
+def test_release_rejects_bad_endpoints_and_incomplete_merchant_rotation(changes, monkeypatch):
+    config = cloud_configuration()
+    config["services"]["payment-service"]["environment"].update(changes)
+    monkeypatch.setattr('sys.argv', ['preflight', '--cloud'])
+    monkeypatch.setattr('subprocess.run', lambda *a, **kw: SimpleNamespace(stdout=json.dumps(config)))
+    with pytest.raises(SystemExit) as error:
+        runpy.run_path(str(Path(__file__).resolve().parents[1] / 'preflight.py'), run_name='__main__')
+    assert error.value.code == 1

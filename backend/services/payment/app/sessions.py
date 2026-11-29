@@ -56,7 +56,7 @@ def configuration():
     dependencies=[Depends(require_internal_token)],
 )
 def create_session(payload: SessionCreate, session: Session = Depends(get_session)):
-    vnpay.settings()
+    terminal, _, _ = vnpay.settings()
     vnpay.encoded_amount(payload.amount)
     if payload.expires_at.tzinfo is None:
         raise HTTPException(422, "Payment expiration requires a timezone")
@@ -82,6 +82,7 @@ def create_session(payload: SessionCreate, session: Session = Depends(get_sessio
         currency=payload.currency,
         status="PENDING",
         client_ip=client_ip,
+        merchant_code=terminal,
         created_at=now,
         expires_at=expires,
     )
@@ -110,7 +111,7 @@ def replay(record, payload):
 
 
 def apply_result(session, record, params):
-    terminal, _, _ = vnpay.settings()
+    terminal, _, _ = vnpay.settings(record.merchant_code)
     if params.get("vnp_TmnCode") != terminal or params.get("vnp_TxnRef") != record.id.hex:
         return {"RspCode": "01", "Message": "Payment not found"}
     amount = params.get("vnp_Amount", "")
@@ -184,13 +185,16 @@ def apply_result(session, record, params):
 
 @router.get("/payments/vnpay/ipn")
 def receive_ipn(request: Request, session: Session = Depends(get_session)):
-    _, secret, _ = vnpay.settings()
     pairs = [
         (key, value) for key, value in request.query_params.multi_items() if key.startswith("vnp_")
     ]
     if len({key for key, value in pairs}) != len(pairs):
         return {"RspCode": "97", "Message": "Duplicate signed parameter"}
     params = dict(pairs)
+    try:
+        _, secret, _ = vnpay.settings(params.get("vnp_TmnCode") or None)
+    except HTTPException:
+        return {"RspCode": "01", "Message": "Merchant not configured"}
     if not vnpay.valid_signature(params, secret):
         return {"RspCode": "97", "Message": "Invalid signature"}
     ref = params.get("vnp_TxnRef", "")

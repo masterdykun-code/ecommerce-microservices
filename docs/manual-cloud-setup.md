@@ -2,6 +2,45 @@
 
 Dùng tài liệu này để đưa bản đã kiểm thử local lên Linux Cloud VM. Các giá trị `<...>` phải được thay bằng thông tin của bạn. Không gửi mật khẩu, private key, SMTP password vào chat/Git.
 
+## Trạng thái VM ngày 29/11/2026
+
+Website đã chạy tại **https://mocdongian.duckdns.org**. IP hiện tại: **54.169.209.43**, user triển khai `ecommerce`, project `/opt/ecommerce-microservices`.
+
+- Mốc bàn giao đầu tiên: `2736fec2de06191a08093ea2558a5ab411a4d4a0`. Bản hiện tại và digest được lưu trong `.deploy/release-state.json` trên VM. CI và publish trên develop đều thành công; phát hành trực tiếp qua SSH bằng `release.py`.
+- Có 20 container gồm HTTPS, 6 API, 6 PostgreSQL, 2 worker và giám sát. Các image ứng dụng khớp SHA đã kiểm thử.
+- Đã tạo admin **nnduy1502@gmail.com** theo mật khẩu chủ project chỉ định; không ghi mật khẩu trong tài liệu hoặc file bàn giao. Có 8 sản phẩm mẫu. Bản backup lúc bàn giao chưa có đơn; sau đó đã có một đơn thử đang chờ xác nhận VNPAY.
+- SMTP trên VM đã qua kết nối TLS và xác thực. Chưa kiểm tra thư mới đến hộp thư người dùng.
+- Hai timer đã bật và chạy thử thành công: backup 03:00, dọn phiên 03:30 giờ Việt Nam, có độ trễ ngẫu nhiên theo timer.
+- Snapshot trên VM: `backups/offsite-20261129T133243Z`. Bản ngoài VM: `D:\ecommerce-microservices\backups\cloud-offsite-20261129T133243Z`, đã phục hồi thử 6 DB tạm và kiểm checksum ảnh.
+
+### Những mục bạn cần kiểm tra trong tài khoản bên ngoài
+
+| Vị trí | Nội dung cần điền / thao tác |
+|---|---|
+| Google Cloud Console → OAuth Web client → Authorized JavaScript origins | Thêm `https://mocdongian.duckdns.org` nếu chưa có. Dùng đúng origin, không có đường dẫn. Sau đó thử đăng nhập Google trên website cloud. Với email admin đã có tài khoản, đăng nhập bằng mật khẩu rồi vào Bảo mật tài khoản để liên kết Google trước. |
+| Merchant/SIT VNPAY → cấu hình IPN | Kiểm tra/đổi thành `https://mocdongian.duckdns.org/payments/vnpay/ipn`. IPN của ngrok local không nhận kết quả cho giao dịch trên VM. Nếu portal không cho sửa, dùng kênh hỗ trợ merchant đã được cấp. |
+| Website cloud → Hồ sơ cá nhân → đặt đơn thử | Bổ sung tên, số điện thoại và địa chỉ, rồi thử một đơn Sandbox. Đối chiếu PAID/SUCCEEDED, kho giảm và giỏ đã dọn; không kết luận chỉ từ màn hình chuyển về hoặc HTTP 200. |
+| Website cloud → Quên mật khẩu | Thử yêu cầu mã bằng email của bạn, kiểm tra thư đến/spam và nội dung tiếng Việt. Xác thực SMTP thành công chưa chứng minh thư đã tới hộp thư. |
+| Sau Stop/Start EC2 | Kiểm tra Public IPv4 và cập nhật DuckDNS/địa chỉ SSH nếu đổi. IP cũ `54.169.102.162` không còn dùng cho kết nối trực tiếp. |
+
+### Backup hiện dùng và tùy chọn S3
+
+Timer đang dùng bản sao **trên VM**. File `/etc/systemd/system/commerce-backup.service.d/local-only.conf` đổi `ExecStart` thành `/usr/bin/python3 scripts/backup-offsite.py`, vì chưa có bucket hoặc instance role. Một bản đã được tải về máy cá nhân và phục hồi thử; các bản tiếp theo chưa tự chuyển ra ngoài VM.
+
+Muốn tự động gửi S3: làm mục 7 bên dưới, điền `BACKUP_S3_URI` trong `.env`, cài AWS CLI và gắn instance role có quyền với bucket riêng tư. Sau đó dùng `sudo systemctl edit commerce-backup.service`, đặt:
+
+```ini
+[Unit]
+Description=Verified commerce backup and S3 copy
+[Service]
+ExecStart=
+ExecStart=/usr/bin/python3 scripts/backup-offsite.py --upload
+```
+
+Chạy `sudo systemctl daemon-reload`, `sudo systemctl start commerce-backup.service`, kiểm tra `Result=success` và tải một snapshot từ S3 về phục hồi thử. Chỉ thêm override này khi đã có bucket/quyền; chưa có S3 vẫn giữ bản local hiện tại.
+
+Các mục từ 1 bên dưới là hướng dẫn dựng mới và cấu hình chi tiết. Kết quả triển khai và bộ minh chứng nằm trong [kết quả kiểm chứng](implementation-verification.md).
+
 ## 1. Đưa mã nguồn đã kiểm tra lên develop
 
 Bước này lưu các thay đổi thành một commit rồi đưa commit đó lên nhánh `develop` của GitHub. Workflow kiểm thử sẽ tự chạy sau khi push; chưa triển khai ứng dụng lên VM ở bước này.
@@ -540,3 +579,84 @@ Xin cung cấp request mẫu đúng với merchant này nếu có yêu cầu đ�
 ```
 
 Lần điều tra bổ sung: giao dịch cũ 15752425 thử IP công khai của máy chủ vẫn trả 99; giao dịch 15752466 thử Request ID dạng số vẫn trả 99. Mỗi thử nghiệm chỉ thay một thông số và tuân thủ khoảng cách truy vấn; không dùng phản hồi này để sửa trạng thái thanh toán. Hai thử nghiệm chưa đủ để xác định nguyên nhân nội bộ của Sandbox. Không tiếp tục đổi secret, sửa SQL hoặc gửi thanh toán mới để thử đối soát đơn đã PAID.
+
+
+## Chẩn đoán Google và VNPAY lúc 21:00 ngày 29/11/2026
+
+Google đã được chủ tài khoản thêm origin `https://mocdongian.duckdns.org`. Kiểm tra popup sau khi lưu đi tới `/v3/signin/identifier`, không còn `origin_mismatch`; chưa nhập tài khoản Google thay người dùng. Tải lại trang cửa hàng rồi đăng nhập. Email đã tồn tại thì dùng mật khẩu, mở Bảo mật tài khoản và liên kết Google trước.
+
+VNPAY của đơn `#EC62886B`, 1.750.000đ: lúc chẩn đoán phiên còn hạn, `vnp_CreateDate=20261129205045`, `vnp_ExpireDate=20261129210545`, giờ VM đồng bộ NTP. Order giữ `PAYMENT_PENDING`, PaymentSession giữ `PENDING`, chưa có giao dịch thu tiền. HTTP 200 của trang Error không phải thanh toán thành công.
+
+Sau khi được chủ project cho phép, đã mở lại đúng URL của phiên trên cả `sandbox.vnpayment.vn` và `sandbox.vnpaytest.vn` từ máy local: cả hai cùng trả trang Error `code=01`. Vì vậy chưa kết luận đổi hostname sẽ giải quyết. Không nhập thẻ/OTP, không tạo giao dịch mới, không sửa trạng thái đơn và không lưu URL ký trong kết quả.
+
+Kết nối TCP 443 từ host VM, Auth và Payment tới Google thành công; tới cả hai miền Sandbox đều timeout. Đây là lỗi truy cập riêng từ VM cần kiểm tra tiếp ở tuyến mạng/outbound/NACL hoặc phía nhà cung cấp, chưa đủ bằng chứng khẳng định nguyên nhân nằm ở bên nào. Inbound 80/443 của cửa hàng không thay cho outbound tới VNPAY. Không cần mở cổng database để xử lý lỗi này.
+
+Nếu cần hỏi hỗ trợ merchant, có thể cung cấp nội dung sau, tự điền mã merchant từ `.env` và không gửi HashSecret:
+
+```text
+Môi trường: VNPAY Sandbox; merchant: [VNPAY_TMN_CODE]
+Website: https://mocdongian.duckdns.org
+Mã tra cứu trên trang lỗi: y8Md9xqrln
+Thời điểm trên trang lỗi: 29/11/2026 20:54:32 GMT+7
+Số tiền: 1.750.000 VND
+Phiên tạo: 20:50:45; hết hạn: 21:05:45 GMT+7 cùng ngày
+Cả hai miền Sandbox trả Error.html?code=01 cho cùng phiên dù còn hạn.
+IP public VM: 54.169.209.43
+TCP 443 từ VM đến hai miền Sandbox timeout, trong khi TCP 443 đến Google kết nối được.
+Nhờ kiểm tra lý do từ chối phiên và khả năng truy cập Sandbox/API từ IP VM này.
+IPN dự kiến: https://mocdongian.duckdns.org/payments/vnpay/ipn
+```
+
+Chưa gửi tin nhắn/email hỗ trợ thay chủ tài khoản. Bản chẩn đoán không chứa chữ ký/URL tại `results/cloud-payment-diagnostic-20261129.json`.
+
+
+### Đơn #02EF16F2 sau OTP — IPN vẫn trỏ local
+
+Chủ project xác nhận merchant VNPAY vẫn đăng ký IPN về ngrok/local. Ngrok local hiện không chạy. Với đơn mới `#02EF16F2` lúc 21:07:12, chưa có IPN đến VM sau bước OTP; Order là `PAYMENT_PENDING`, PaymentSession là `PENDING`, chưa có mã giao dịch thu tiền. Lượt IPN trong log lúc 20:48:56 xảy ra trước cả hai đơn thử, không phải xác nhận của đơn mới.
+
+Cần đổi **IPN URL ở phía merchant VNPAY** thành `https://mocdongian.duckdns.org/payments/vnpay/ipn`. Sửa `VNPAY_RETURN_URL` trong `.env` không thay đổi IPN đã đăng ký. Nếu tài khoản test không có chức năng sửa, nhờ hỗ trợ merchant cập nhật IPN của merchant hiện tại. Hai phiên đang chờ thuộc bộ TmnCode/HashSecret hiện có; giữ bộ khóa này để còn xác minh kết quả cũ.
+
+Sau khi lưu IPN, kiểm tra một lượt Sandbox mới và đọc trạng thái trong PostgreSQL: Payment `SUCCEEDED`, Order `PAID`, reservation `COMMITTED`, giỏ `APPLIED`. Đơn cũ chỉ đổi trạng thái khi có thông báo/chứng cứ hợp lệ; không sửa SQL để giả hoàn tất. Kết nối QueryDr từ AWS tới VNPAY vẫn cần xử lý riêng nếu còn timeout.
+
+
+### Không có nút sửa IPN trên trang đăng ký test
+
+Trang đăng ký công khai được kiểm tra chỉ có form đăng ký, không có nút cập nhật IPN cho merchant đã cấp. Dùng kênh hỗ trợ kỹ thuật trong email VNPAY cấp merchant; địa chỉ email trong thư chủ project đã cung cấp là `kythuatctt@vnpay.vn`. Nội dung để chủ tài khoản tự gửi:
+
+```text
+Tiêu đề: Nhờ cập nhật IPN URL cho merchant Sandbox Mộc
+
+Kính gửi bộ phận kỹ thuật VNPAY,
+
+Tôi đang tích hợp VNPAY Sandbox cho đồ án Mộc.
+Mã merchant / vnp_TmnCode: [điền mã trong .env trên VM]
+Email đăng ký merchant: masterdykun@gmail.com
+
+IPN hiện đang trỏ về ngrok/local. Nay ứng dụng đã chạy trên AWS.
+Nhờ cập nhật IPN URL của merchant hiện tại thành:
+https://mocdongian.duckdns.org/payments/vnpay/ipn
+
+Return URL đang dùng:
+https://mocdongian.duckdns.org/thanh-toan/ket-qua
+
+Đơn thử #02EF16F2, 1.750.000 VND, đã nhập OTP nhưng máy chủ chưa nhận IPN.
+Endpoint IPN trên AWS truy cập được và từ chối request thiếu chữ ký đúng thiết kế.
+IP public VM là 54.169.209.43. Kết nối TCP 443 từ VM tới Sandbox/API hiện timeout;
+nhờ kiểm tra thêm khả năng truy cập/điều kiện cho phép IP này.
+
+Vui lòng giữ nguyên merchant và bộ khóa hiện tại khi cập nhật IPN.
+Tôi không gửi HashSecret hoặc URL thanh toán có chữ ký trong email này.
+
+Trân trọng.
+```
+
+Chưa gửi email thay chủ project. Sau khi hỗ trợ xác nhận cập nhật, thử đúng một lượt Sandbox mới và đối chiếu dữ liệu trên VM. Với đơn cũ, cần chờ callback/retry hoặc kết quả tra cứu hợp lệ; không tự gán PAID.
+
+
+## Chuẩn bị merchant Sandbox mới cho AWS
+
+File đã tạo trên VM: `/opt/ecommerce-microservices/.deploy/vnpay-next.env`, quyền 0600. Đăng nhập SSH, dùng user `ecommerce` và mở bằng `nano .deploy/vnpay-next.env` từ thư mục project. Điền `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET` và kiểm tra `VNPAY_PAYMENT_URL` theo email mới. Dùng Ctrl+O, Enter, Ctrl+X để lưu/thoát. IPN phải được đăng ký bên VNPAY là `https://mocdongian.duckdns.org/payments/vnpay/ipn`; file staging không tự thay cấu hình đang chạy.
+
+Code mới lưu `payment_sessions.merchant_code`, giữ một bộ khóa merchant trước đó để nhận callback/QueryDr đúng phiên. Cần phát hành code và backfill các phiên bằng merchant hiện tại trước khi bật bộ mới. Bộ cũ được giữ trong các biến `VNPAY_LEGACY_*`; snapshot, số tiền, trạng thái và mã đơn vẫn được giữ. Chi tiết tại [Payment Service](../backend/services/payment/README.md#chuyển-merchant-sandbox).
+
+Các kiểm tra trước phát hành: 71 Payment, 18 luồng VNPAY của Order, 30 frontend và 11 preflight đã đạt; kiểm tra PostgreSQL tạm đã qua backfill, callback đồng thời của hai merchant, từ chối dùng merchant mới xác nhận phiên cũ và chặn downgrade làm mất liên kết merchant. Đây là test với khóa giả, chưa thay cho giao dịch thật của merchant mới.

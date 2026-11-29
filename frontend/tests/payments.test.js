@@ -4,16 +4,20 @@ import { money } from '../src/lib/format.js';
 import { paymentReference, vnpayRedirect } from '../src/lib/payments.js';
 
 test('only the VNPAY sandbox checkout origin is accepted', () => {
-  assert.equal(
-    vnpayRedirect('https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_TxnRef=test'),
-    'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_TxnRef=test',
-  );
+  for (const host of ['sandbox.vnpayment.vn', 'sandbox.vnpaytest.vn']) {
+    const url = `https://${host}/paymentv2/vpcpay.html?vnp_TxnRef=test`;
+    assert.equal(vnpayRedirect(url), url);
+  }
   for (const value of [
     'javascript:alert(1)',
     'https://evil.example/pay',
     'https://sandbox.vnpayment.vn.evil.example/paymentv2/vpcpay.html',
     'https://user@sandbox.vnpayment.vn/paymentv2/vpcpay.html',
     'http://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+    'https://sandbox.vnpaytest.vn.evil.example/paymentv2/vpcpay.html',
+    'https://user@sandbox.vnpaytest.vn/paymentv2/vpcpay.html',
+    'https://sandbox.vnpaytest.vn:8443/paymentv2/vpcpay.html',
+    'https://sandbox.vnpaytest.vn/other',
   ])
     assert.throws(() => vnpayRedirect(value));
 });

@@ -45,8 +45,15 @@ def in_container():
         with isolated.begin() as connection:
             connection.execute(text("INSERT INTO payments (id,order_id,customer_id,idempotency_key,amount,currency,status) VALUES (:id,:oid,:cid,:key,10000,'VND','FAILED')"),
                 {"id":legacy_id,"oid":uuid4(),"cid":uuid4(),"key":"legacy-"+uuid4().hex})
+        migrate("0003_refunds")
+        old_session_id = uuid4()
+        with isolated.begin() as connection:
+            connection.execute(text("INSERT INTO payment_sessions (id,order_id,customer_id,amount,currency,status,client_ip,created_at,expires_at) VALUES (:sid,:oid,:cid,185000,'VND','PENDING','127.0.0.1',:created,:expires)"),
+                {"sid":old_session_id,"oid":uuid4(),"cid":uuid4(),"created":datetime.now(timezone.utc)-timedelta(minutes=30),"expires":datetime.now(timezone.utc)-timedelta(minutes=15)})
+        os.environ.update(VNPAY_LEGACY_TMN_CODE="PGOLD", VNPAY_LEGACY_HASH_SECRET="old-postgres-test-secret")
         migrate("head")
         with isolated.connect() as connection:
+            assert connection.execute(text("SELECT merchant_code,status FROM payment_sessions WHERE id=:sid"),{"sid":old_session_id}).one()==("PGOLD","PENDING")
             assert connection.execute(text("SELECT status,amount FROM payments WHERE id=:id"),{"id":legacy_id}).one() == ("FAILED",10000)
         from fastapi.testclient import TestClient
         from app.main import app
@@ -74,11 +81,28 @@ def in_container():
                 results=list(workers.map(notify,range(5)))
             assert results.count("00")==1 and results.count("02")==4
             with isolated.connect() as connection:
-                assert connection.execute(text("SELECT COUNT(*) FROM payment_sessions")).scalar_one()==1
+                assert connection.execute(text("SELECT COUNT(*) FROM payment_sessions")).scalar_one()==2
                 assert connection.execute(text("SELECT COUNT(*) FROM payments")).scalar_one()==2
                 assert connection.execute(text("SELECT status,amount FROM payments WHERE id=:id"),{"id":sid}).one()==("SUCCEEDED",185000)
+            old_params={**params,"vnp_TmnCode":"PGTEST","vnp_TxnRef":old_session_id.hex,"vnp_TransactionNo":"7654322"}
+            old_params.pop("vnp_SecureHash",None)
+            old_params["vnp_SecureHash"]=hmac.new(b"isolated-postgres-test-secret",urlencode(sorted(old_params.items())).encode(),hashlib.sha512).hexdigest()
+            assert client.get("/payments/vnpay/ipn",params=old_params).json()["RspCode"]=="01"
+            old_params.update(vnp_TmnCode="PGOLD")
+            old_params.pop("vnp_SecureHash")
+            old_params["vnp_SecureHash"]=hmac.new(b"old-postgres-test-secret",urlencode(sorted(old_params.items())).encode(),hashlib.sha512).hexdigest()
+            def late_notify(_):
+                return client.get("/payments/vnpay/ipn",params=old_params).json()["RspCode"]
+            with ThreadPoolExecutor(max_workers=5) as workers:
+                old_results=list(workers.map(late_notify,range(5)))
+            assert old_results.count("00")==1 and old_results.count("02")==4
+            downgrade=subprocess.run([sys.executable,"-m","alembic","downgrade","0003_refunds"],capture_output=True,text=True)
+            assert downgrade.returncode!=0,"Mixed merchant history must block unsafe downgrade"
+            with isolated.connect() as connection:
+                assert connection.execute(text("SELECT merchant_code,status FROM payment_sessions WHERE id=:id"),{"id":old_session_id}).one()==("PGOLD","SUCCEEDED")
+                assert connection.execute(text("SELECT count(*) FROM payments")).scalar_one()==3
         print(json.dumps({"postgresql":"passed","legacy_ledger_preserved":True,"concurrent_session_requests":5,
-                          "sessions_created":1,"concurrent_notifications":5,"financial_records_created":1}))
+                          "sessions_created":1,"concurrent_notifications":5,"financial_records_created":1,"merchant_backfill_preserved":True,"old_merchant_late_callback_verified":True,"mixed_merchant_downgrade_blocked":True}))
     finally:
         if app_engine is not None:app_engine.dispose()
         if isolated is not None:isolated.dispose()

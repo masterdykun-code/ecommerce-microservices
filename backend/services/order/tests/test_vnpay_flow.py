@@ -161,3 +161,21 @@ def test_revenue_uses_provider_payment_time_instead_of_worker_retry_time(client,
     with session_factory() as db:
         saved=db.get(Order,UUID(oid))
         assert saved.paid_at_estimated is False and saved.paid_at.day==27
+
+
+@pytest.mark.parametrize("url,expected", [
+    ("https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html?vnp_TxnRef=test", 200),
+    ("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?vnp_TxnRef=test", 200),
+    ("https://sandbox.vnpaytest.vn.evil.example/paymentv2/vpcpay.html", 502),
+    ("https://user@sandbox.vnpaytest.vn/paymentv2/vpcpay.html", 502),
+    ("http://sandbox.vnpaytest.vn/paymentv2/vpcpay.html", 502),
+    ("https://sandbox.vnpaytest.vn/other", 502),
+])
+def test_checkout_redirect_allows_official_hosts_only(url, expected, client, headers, gateway, session_factory):
+    oid = checkout(client, headers)
+    assert start(client, headers, oid).status_code == 200
+    gateway["sessions"][oid]["payment_url"] = url
+    response = start(client, headers, oid)
+    assert response.status_code == expected
+    with session_factory() as db:
+        assert db.get(Order, UUID(oid)).status == "PAYMENT_PENDING"

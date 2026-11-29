@@ -34,3 +34,14 @@ VNPAY_RETURN_URL=http://localhost:8080/thanh-toan/ket-qua
 Không cần quyền Refund để dùng luồng ghi nhận hoàn thủ công hiện tại. QueryDr của merchant từng trả lỗi 99; HTTP 200 kèm lỗi này không xác nhận giao dịch. Xem [việc cần làm thủ công](../../../docs/manual-cloud-setup.md).
 
 Tham số và chữ ký tham chiếu [tài liệu chính thức VNPAY](https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr%26refund.html). Kiểm thử: `python -m pytest backend/services/payment/tests -q` từ thư mục gốc.
+
+
+## Chuyển merchant Sandbox
+
+Mỗi phiên mới lưu `merchant_code`. Migration `0004_session_merchants` gắn merchant cho các phiên cũ, giữ nguyên số tiền và kết quả. Khi nâng cấp bình thường, mã lấy từ `VNPAY_TMN_CODE`; nếu đã chuẩn bị chuyển cấu hình, `VNPAY_LEGACY_TMN_CODE` phải là merchant đã tạo các phiên đang có. Không có mã để backfill thì migration dừng.
+
+Merchant đang dùng nằm ở `VNPAY_TMN_CODE` / `VNPAY_HASH_SECRET`. Giữ merchant trước đó trong `VNPAY_LEGACY_TMN_CODE` / `VNPAY_LEGACY_HASH_SECRET` khi vẫn còn phiên cần kiểm tra. Callback phải có chữ ký hợp lệ và mã merchant trùng với phiên; merchant mới không được xác nhận phiên cũ. QueryDr của phiên cũ cũng dùng bộ khóa cũ. Hiện hỗ trợ một merchant đang dùng và một merchant trước đó; chưa ghi đè profile trước đó nếu còn phiên chưa xử lý.
+
+`VNPAY_PAYMENT_URL` lấy từ email cấp merchant, `VNPAY_QUERY_URL` theo cấu hình API của merchant. Các giá trị tương ứng của merchant cũ là `VNPAY_LEGACY_PAYMENT_URL` và `VNPAY_LEGACY_QUERY_URL`. Chỉ chấp nhận HTTPS, đúng đường dẫn và hai hostname Sandbox `sandbox.vnpayment.vn`, `sandbox.vnpaytest.vn`; không cho URL tùy ý nhận dữ liệu đã ký.
+
+Trên VM hiện tại, điền khóa mới trong `.deploy/vnpay-next.env` bằng user `ecommerce`. File staging quyền 0600 không tự bật cấu hình. Quy trình: phát hành code mới với khóa hiện có → kiểm tra các phiên đã gắn đúng merchant → sao lưu `.env` riêng tư → chuyển bộ cũ sang các trường LEGACY, đặt bộ mới thành active → preflight → recreate Payment bằng đúng image digest đang phát hành → kiểm tra cấu hình và một giao dịch Sandbox mới. Không tự gán thành công/thất bại cho các phiên cũ.

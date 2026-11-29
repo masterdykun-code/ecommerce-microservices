@@ -1,6 +1,6 @@
 # Rà soát project
 
-Cập nhật ngày 29/11/2026. Phạm vi: mã nguồn đang làm trên nhánh `duy`, Docker local và các kiểm thử của project.
+Cập nhật ngày 29/11/2026. Phạm vi: mã nguồn đã hợp nhất vào `develop`, Docker local, kiểm thử và lần phát hành AWS ngày 29/11/2026.
 
 ## Chức năng hiện có
 
@@ -37,8 +37,8 @@ Bản sao trước khi xóa ở `.tools/source-cleanup-backup`, không đưa lê
 
 | Ưu tiên | Việc | Vị trí / cách xác minh |
 |---|---|---|
-| Trước báo cáo | Phát hành bản hiện tại lên VM, kiểm tra HTTPS, Google origin, liên kết email và IPN bằng URL công khai | `docs/manual-cloud-setup.md`, `docs/cloud-deployment.md`; dùng bản code/image đã kiểm thử, không chép `.env` lên Git |
-| Trước báo cáo | Xác minh lịch backup và một bản sao nằm ngoài VM, tải về phục hồi thử | `deploy/systemd/commerce-backup.*`, `scripts/backup-offsite.py`; cần bucket/quyền truy cập và đường dẫn đúng trên VM |
+| Trước báo cáo | Đã phát hành `2736fec` lên AWS, HTTPS/health/metrics đạt. Còn cần chủ tài khoản thử Google, nhận email và giao dịch Sandbox trên domain | `docs/manual-cloud-setup.md`, phần trạng thái VM: Google origin và merchant IPN cần đúng URL cloud |
+| Đã kiểm chứng | Timer backup/cleanup đã bật và chạy thành công; bản tải từ VM về Windows đã restore thử 6 DB tạm. Chưa tự gửi S3 | `docs/implementation-verification.md`; backup VM và bản ngoài VM đều giữ lại. Muốn upload tự động cần bucket/instance role và đổi override service |
 | Khi có nhiều sản phẩm | Chuyển bộ lọc/sắp xếp/phân trang danh mục sang API; hiện React tải đủ catalog để lọc | `frontend/src/lib/api.js`, `frontend/src/pages/Products.jsx`, Product router; thử với dữ liệu lớn trước khi đổi |
 | Nếu mở rộng vận hành | Trang quản lý tài khoản khách, khóa/mở và thu hồi phiên có audit | Auth Service và admin frontend; hiện chỉ có CLI tạo admin, chưa có màn hình quản lý khách |
 

@@ -4,6 +4,7 @@ import os
 import smtplib
 import ssl
 from email.message import EmailMessage
+from email.policy import SMTP as SMTP_POLICY
 from email.utils import formataddr, parseaddr
 from fastapi import HTTPException
 
@@ -30,13 +31,13 @@ def delivery_mode():
 def send_code(email: str, code: str, purpose: str):
     host, sender = mail_settings()
     content = render_code_email(email, code, purpose)
-    message = EmailMessage()
+    message = EmailMessage(policy=SMTP_POLICY)
     display_name, address = parseaddr(sender)
     message["From"] = sender if display_name else formataddr(("Mộc", address))
     message["To"] = email
     message["Subject"] = content.subject
-    message.set_content(content.text)
-    message.add_alternative(content.html, subtype="html")
+    message.set_content(content.text, charset="utf-8", cte="base64")
+    message.add_alternative(content.html, subtype="html", charset="utf-8", cte="base64")
     implicit = os.getenv("SMTP_SSL", "false").lower() == "true"
     starttls = os.getenv("SMTP_STARTTLS", "true").lower() == "true"
     try:

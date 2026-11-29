@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check, LoaderCircle, Minus, Plus, ShoppingBag, Star, X } from 'lucide-react';
+import { Check, LoaderCircle, Minus, Plus, ShoppingBag, Star, X } from 'lucide-react';
 import { useStore } from '../Store';
 import { money } from '../lib/format';
 
@@ -174,13 +174,5 @@ export function Toast() {
         <X size={16} />
       </button>
     </div>
-  );
-}
-export function TextLink({ to, children, ...props }) {
-  return (
-    <Link to={to} className="text-link" {...props}>
-      {children}
-      <ArrowRight size={16} />
-    </Link>
   );
 }

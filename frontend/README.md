@@ -34,7 +34,7 @@ Giữ phong cách kem/xanh của Mộc. Dùng nhãn ngắn, rõ việc cần là
 - Trang VNPAY trả về chỉ đọc kết quả đã lưu, không tin cờ thành công trên URL.
 - “Đặt lại và thanh toán” tạo đơn mới từ đơn thất bại; có thể nhập lại địa chỉ và mã giảm giá.
 - Đánh giá mới chỉ mở sau khi giao hàng. Đánh giá cũ vẫn được giữ.
-- Đổi trả/hoàn tiền có trạng thái riêng. `REFUND_PENDING` là đang chờ, chưa phải đã hoàn tiền.
+- Đổi trả/hoàn tiền có trạng thái riêng. Admin ghi nhận hoàn tiền đã xử lý bên ngoài, có xác nhận và ghi chú; website không tự chuyển tiền. `REFUND_PENDING` chưa tính là đã hoàn tất.
 - Tab Thanh toán chỉ xem chi tiết. Admin xử lý yêu cầu hoàn tiền tại tab Đổi trả.
 
 JWT lưu trong `sessionStorage`; không lưu mật khẩu. Có thể dùng email/mật khẩu ở localhost. Đăng nhập Google cần khai báo đúng origin đang mở trong Google Console.

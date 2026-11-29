@@ -2,7 +2,7 @@ from fastapi import FastAPI
 
 from app.routers import router
 from app.sessions import router as session_router
-from app.refunds import router as refund_router
+from app.refund_history import router as refund_router
 
 
 app = FastAPI(

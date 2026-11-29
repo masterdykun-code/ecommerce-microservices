@@ -144,11 +144,7 @@ class Order(Base):
 
     @property
     def return_supported(self):
-        return self.payment_provider == "vnpay_sandbox" or (
-            self.payment_provider == "mock"
-            and os.getenv("PAYMENT_PROVIDER", "mock") == "mock"
-            and os.getenv("APP_ENV", "development") in ("development", "test")
-        )
+        return self.payment_provider in ("mock", "vnpay_sandbox")
 
     items: Mapped[list["OrderItem"]] = relationship(
         back_populates="order", cascade="all, delete-orphan", order_by="OrderItem.product_id"
@@ -327,6 +323,11 @@ class ReturnRequest(Base):
             name="ck_return_status",
         ),
         CheckConstraint("amount > 0", name="ck_return_amount"),
+        CheckConstraint("refund_method IN ('MANUAL','PROVIDER')", name="ck_return_refund_method"),
+        CheckConstraint(
+            "refund_method <> 'MANUAL' OR (status = 'REFUNDED' AND refunded_at IS NOT NULL AND refund_confirmed_by IS NOT NULL)",
+            name="ck_return_manual_confirmation",
+        ),
         Index("ix_returns_status_created", "status", "created_at"),
     )
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -342,6 +343,8 @@ class ReturnRequest(Base):
     reviewed_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     refund_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    refund_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    refund_confirmed_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     stock_returned: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )

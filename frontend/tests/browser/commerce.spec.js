@@ -67,8 +67,8 @@ test('customer cancellation and admin refund keep paid history and return stock 
       .getByLabel('Ghi chú xử lý', { exact: true })
       .fill('Kiểm tra đủ số tiền, hoàn lại toàn bộ đơn thử.');
     await dialog.getByRole('checkbox').check();
-    await dialog.getByRole('button', { name: 'Xác nhận hoàn tiền', exact: true }).click();
-    await expect(dialog.getByText('Đã hoàn tiền', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Ghi nhận đã hoàn tiền', exact: true }).click();
+    await expect(dialog.getByText('Đã ghi nhận hoàn tiền', { exact: true })).toBeVisible();
     await admin.screenshot({ path: '../.tools/returns-desktop.png', fullPage: true });
     await admin.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => admin.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -85,6 +85,9 @@ test('customer cancellation and admin refund keep paid history and return stock 
       await page.request.get('/payments/' + order.payment_id, { headers: customer })
     ).json();
     expect(original.status).toBe('SUCCEEDED');
+    const cases = await (await page.request.get('/orders/returns', { headers: customer })).json();
+    expect(cases[0].refund_method).toBe('MANUAL');
+    expect(cases[0].refund_id).toBeNull();
     const reports = await (
       await admin.request.get('/orders/admin/revenue?source=mock', { headers: adminHeaders })
     ).json();
@@ -141,7 +144,7 @@ test('reviews wait for delivery and returns wait for physical receipt of goods',
       dialog.getByRole('button', { name: 'Đã nhận lại hàng', exact: true }),
     ).toBeVisible();
     await expect(
-      dialog.getByRole('button', { name: 'Xác nhận hoàn tiền', exact: true }),
+      dialog.getByRole('button', { name: 'Ghi nhận đã hoàn tiền', exact: true }),
     ).toHaveCount(0);
     const claims = await (
       await admin.request.get('/orders/admin/returns', { headers: adminHeaders })

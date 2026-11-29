@@ -27,7 +27,7 @@ class ReturnCreate(BaseModel):
 
 class ReturnAction(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    action: Literal["approve", "reject", "received", "refund", "refresh"]
+    action: Literal["approve", "reject", "received", "refund"]
     expected_status: Literal[
         "REQUESTED",
         "APPROVED",
@@ -38,6 +38,7 @@ class ReturnAction(BaseModel):
         "REFUND_FAILED",
     ]
     note: str = Field(min_length=5, max_length=500)
+    confirmed: bool = Field(default=False, strict=True)
 
 
 def utc(value):
@@ -62,6 +63,8 @@ def present(row):
             "created_at",
             "updated_at",
             "refunded_at",
+            "refund_method",
+            "refund_confirmed_by",
         )
     }
 
@@ -74,7 +77,7 @@ def return_policy():
         raise HTTPException(503, "Chưa đọc được chính sách trả hàng.")
     if not 1 <= days <= 30:
         raise HTTPException(503, "Chưa đọc được chính sách trả hàng.")
-    return {"window_days": days, "full_order_refund": True}
+    return {"window_days": days, "full_order_refund": True, "refund_processing": "manual"}
 
 
 @router.get("/orders/returns")
@@ -112,8 +115,6 @@ def create_return(
         return present(old)
     if order.status != "PAID" or order.payment_status != "SUCCEEDED" or not order.payment_id:
         raise HTTPException(409, "Chỉ gửi yêu cầu cho đơn đã xác nhận thanh toán.")
-    if order.payment_provider == "mock" and os.getenv("PAYMENT_PROVIDER", "mock") != "mock":
-        raise HTTPException(409, "Đơn mock cũ không hỗ trợ hoàn tiền qua VNPAY.")
     if payload.kind == "CANCEL" and order.fulfillment_status not in ("UNFULFILLED", "PACKING"):
         raise HTTPException(409, "Đơn đã gửi hàng; hãy dùng yêu cầu trả hàng sau khi nhận.")
     if payload.kind == "RETURN":
@@ -185,40 +186,6 @@ def lock_return(db, order_id, claim_id):
     return order, claim
 
 
-def continue_refund(db, client, order, claim, *, refresh=False):
-    order_id, claim_id = order.id, claim.id
-    if claim.status == "REFUNDED":
-        return
-    if not claim.stock_returned:
-        client.return_stock(order)
-        claim.stock_returned = True
-        db.commit()  # Stock receipt is idempotent even if this commit response is lost.
-    result = client.read_refund(order, claim) if refresh else client.create_refund(order, claim)
-    order, claim = lock_return(db, order_id, claim_id)
-    if claim.status == "REFUNDED":
-        return
-    claim.refund_id = result.id
-    claim.status = "REFUND_PENDING"
-    claim.last_error = result.last_error
-    if result.status == "PENDING":
-        db.commit()
-        result = client.read_refund(order, claim)
-        order, claim = lock_return(db, order_id, claim_id)
-        if claim.status == "REFUNDED":
-            return
-        claim.last_error = result.last_error
-    if result.status == "SUCCEEDED":
-        claim.status, claim.last_error, claim.refunded_at = (
-            "REFUNDED",
-            None,
-            datetime.now(timezone.utc),
-        )
-        enqueue(db, order, "REFUND_SUCCEEDED")
-    elif result.status == "FAILED":
-        claim.status, claim.last_error = "REFUND_FAILED", "REFUND_REJECTED"
-    db.commit()
-
-
 @router.post("/orders/admin/returns/{return_id}/action")
 def handle_return(
     return_id: UUID,
@@ -227,22 +194,10 @@ def handle_return(
     db: Session = Depends(get_session),
     client: CommerceClient = Depends(get_commerce_client),
 ):
-    # Always lock the order first, matching fulfillment and checkout lock order.
     reference = db.get(ReturnRequest, return_id)
     if not reference:
         raise HTTPException(404, "Không tìm thấy yêu cầu.")
-    order = db.scalar(
-        select(Order)
-        .where(Order.id == reference.order_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    claim = db.scalar(
-        select(ReturnRequest)
-        .where(ReturnRequest.id == return_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
+    order, claim = lock_return(db, reference.order_id, return_id)
     if claim.status != payload.expected_status:
         raise HTTPException(409, "Yêu cầu đã thay đổi. Hãy tải lại.")
     if (
@@ -251,6 +206,7 @@ def handle_return(
         or claim.amount != order.total_amount
     ):
         raise HTTPException(409, "Thông tin thanh toán không khớp yêu cầu hoàn tiền.")
+    audit_action = "RETURN_" + payload.action.upper()
     if payload.action in ("approve", "reject"):
         if claim.status != "REQUESTED":
             raise HTTPException(409, "Yêu cầu đã được xử lý.")
@@ -269,27 +225,37 @@ def handle_return(
             raise HTTPException(409, "Cần duyệt trả hàng trước khi xác nhận đã nhận lại.")
         claim.status = "RETURN_RECEIVED"
     else:
-        if payload.action == "refresh" and (
-            claim.status != "REFUND_PENDING" or not claim.refund_id
-        ):
-            raise HTTPException(409, "Chưa có lệnh hoàn tiền để kiểm tra.")
         ready = (
             claim.status in ("REFUND_PENDING", "REFUND_FAILED")
             or (claim.kind == "CANCEL" and claim.status == "APPROVED")
             or (claim.kind == "RETURN" and claim.status == "RETURN_RECEIVED")
         )
         if not ready:
-            raise HTTPException(409, "Chưa đủ điều kiện hoàn tiền.")
-        if claim.status == "REFUND_FAILED":
-            raise HTTPException(
-                409, "Cổng đã từ chối hoàn tiền; cần kiểm tra merchant, không tự gửi lặp."
-            )
-        claim.status = "REFUND_PENDING"
+            raise HTTPException(409, "Chưa đủ điều kiện ghi nhận hoàn tiền.")
+        if not payload.confirmed:
+            raise HTTPException(422, "Cần xác nhận cửa hàng đã xử lý hoàn tiền bên ngoài hệ thống.")
+        # Catalog keeps an idempotent return receipt. A lost response can be retried safely.
+        if not claim.stock_returned:
+            try:
+                client.return_stock(order)
+                claim.stock_returned = True
+            except DependencyError:
+                claim.status, claim.last_error = "REFUND_PENDING", "RETURN_STOCK_UNAVAILABLE"
+        if claim.stock_returned:
+            claim.status = "REFUNDED"
+            claim.refund_method = "MANUAL"
+            claim.refund_confirmed_by = actor.user_id
+            claim.refunded_at = datetime.now(timezone.utc)
+            claim.last_error = None
+            enqueue(db, order, "REFUND_SUCCEEDED")
+            audit_action = "RETURN_MANUAL_REFUND"
+        else:
+            audit_action = "RETURN_MANUAL_REFUND_PENDING"
     claim.admin_note = payload.note
     db.add(
         AdminAudit(
             actor_id=actor.user_id,
-            action="RETURN_" + payload.action.upper(),
+            action=audit_action,
             target_id=str(claim.id),
             changed_fields=["status"],
             note=payload.note[:300],
@@ -299,19 +265,10 @@ def handle_return(
         OrderEvent(
             order_id=order.id,
             actor_id=actor.user_id,
-            action="RETURN_" + payload.action.upper(),
+            action=audit_action,
             new_state=order.status,
             note=payload.note[:300],
         )
     )
     db.commit()
-    if payload.action in ("refund", "refresh"):
-        try:
-            continue_refund(db, client, order, claim, refresh=payload.action == "refresh")
-        except DependencyError:
-            db.rollback()
-            order, claim = lock_return(db, order.id, return_id)
-            if claim.status != "REFUNDED":
-                claim.status, claim.last_error = "REFUND_PENDING", "REFUND_SERVICE_UNAVAILABLE"
-            db.commit()
     return {**present(claim), "order": OrderRead.model_validate(order)}

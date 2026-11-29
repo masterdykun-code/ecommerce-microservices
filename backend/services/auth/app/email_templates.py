@@ -6,6 +6,7 @@ from html import escape
 from pathlib import Path
 import re
 from string import Template
+from unicodedata import normalize
 
 
 @dataclass(frozen=True)
@@ -52,7 +53,7 @@ def render_code_email(email: str, code: str, purpose: str) -> CodeEmail:
         raise ValueError("Unknown email purpose")
     if not re.fullmatch(r"[0-9]{6}", code):
         raise ValueError("Verification code must contain six ASCII digits")
-    copy = _COPY[purpose]
+    copy = {key: normalize("NFC", value) for key, value in _COPY[purpose].items()}
     text = (
         f"Mộc · {copy['subject']}\n\n"
         f"Xin chào,\n\n{copy['intro']}\n"

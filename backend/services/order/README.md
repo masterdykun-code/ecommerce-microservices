@@ -13,7 +13,7 @@
 | `POST /orders/{id}/returns` | Yêu cầu hủy/trả đơn đã thanh toán |
 | `GET /orders/returns` | Theo dõi yêu cầu của khách |
 | `GET /orders/admin/returns` | Admin xem yêu cầu |
-| `POST /orders/admin/returns/{id}/action` | Duyệt, nhận hàng, hoàn tiền, kiểm tra kết quả |
+| `POST /orders/admin/returns/{id}/action` | Duyệt, nhận hàng, ghi nhận hoàn tiền thủ công |
 | `GET /orders/admin/revenue` | Báo cáo ngày/tuần/tháng/năm, lọc nguồn thanh toán |
 | `GET /health` | Kiểm tra dịch vụ và database |
 
@@ -31,7 +31,11 @@ API tạo đơn, đặt lại và yêu cầu hủy/trả cần `Idempotency-Key`
 
 Khách có thể yêu cầu hủy đơn đã trả tiền nhưng chưa gửi; trả hàng sau khi giao trong 7 ngày. Admin duyệt và ghi lý do. Với trả hàng, phải xác nhận đã nhận lại hàng trước khi hoàn. Bản hiện tại xử lý toàn bộ đơn và toàn bộ số tiền, gồm phí vận chuyển.
 
-Catalog hoàn kho một lần; Payment lưu giao dịch hoàn riêng. Đơn gốc vẫn `PAID` để giữ lịch sử thu tiền; yêu cầu hiển thị `REFUNDED` khi có xác nhận hoàn. Kết quả chưa rõ giữ `REFUND_PENDING`, không tự gửi lại lệnh hoàn. Đơn mock cũ không được hoàn qua VNPAY.
+Catalog nhập lại kho một lần. Cửa hàng xử lý hoàn tiền bên ngoài, sau đó admin chọn **Ghi nhận đã hoàn tiền**, nhập ghi chú và xác nhận số tiền. API cần `action=refund`, `confirmed=true` và trạng thái đang xem; không gọi VNPAY hoặc Payment. Đơn mock cũ cũng dùng được quy trình này.
+
+Yêu cầu lưu `refund_method=MANUAL`, `refund_confirmed_by`, `refunded_at` và lịch sử thao tác. Đơn thu ban đầu vẫn `PAID`. Nếu nhập kho chưa thành công, yêu cầu tiếp tục `REFUND_PENDING`, chưa tính tiền hoàn vào báo cáo. Gọi lặp không nhập kho/gửi email thêm.
+
+Yêu cầu VNPAY cũ đang chờ giữ nguyên cho tới khi admin chủ động xác nhận thủ công. `refund_id` cũ được giữ để đọc lịch sử; không dùng nó để truy vấn provider. Đã gỡ action `refresh` và các API tạo/truy vấn hoàn tiền của Payment.
 
 ## Email giao dịch và hàng đợi bền vững
 

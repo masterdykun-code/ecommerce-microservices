@@ -78,14 +78,8 @@ export default function OrderFollowup({ order, claim, onChanged }) {
     }
   }
   const paid = order.status === 'PAID' && order.payment_status === 'SUCCEEDED';
-  const canCancel =
-    paid &&
-    (order.return_supported ?? order.payment_provider === 'vnpay_sandbox') &&
-    ['UNFULFILLED', 'PACKING'].includes(order.fulfillment_status);
-  const canReturn =
-    paid &&
-    (order.return_supported ?? order.payment_provider === 'vnpay_sandbox') &&
-    order.fulfillment_status === 'DELIVERED';
+  const canCancel = paid && ['UNFULFILLED', 'PACKING'].includes(order.fulfillment_status);
+  const canReturn = paid && order.fulfillment_status === 'DELIVERED';
   return (
     <div className="order-followup">
       {claim ? (
@@ -93,7 +87,7 @@ export default function OrderFollowup({ order, claim, onChanged }) {
           <strong>{returnLabels[claim.status]}</strong>
           <p>{claim.admin_note || 'Cửa hàng sẽ cập nhật kết quả xử lý tại đây.'}</p>
           {claim.status === 'REFUND_PENDING' && (
-            <small>Chỉ ghi nhận hoàn tiền sau khi cổng thanh toán xác nhận.</small>
+            <small>Cửa hàng đang xử lý yêu cầu hoàn tiền và sẽ cập nhật kết quả tại đây.</small>
           )}
         </div>
       ) : (
@@ -158,7 +152,7 @@ export default function OrderFollowup({ order, claim, onChanged }) {
               <>
                 <p className="muted">
                   {mode === 'RETURN'
-                    ? `Gửi yêu cầu trong ${policy?.window_days ?? '…'} ngày kể từ khi giao hàng. Cửa hàng cần nhận lại và kiểm tra hàng trước khi hoàn tiền.`
+                    ? `Gửi yêu cầu trong ${policy?.window_days ?? '…'} ngày kể từ khi giao hàng. Cửa hàng cần nhận lại và kiểm tra hàng, sau đó xử lý hoàn tiền theo thỏa thuận.`
                     : 'Cửa hàng sẽ kiểm tra tình trạng chuẩn bị hàng trước khi duyệt hủy.'}
                 </p>
                 <p className="return-amount">

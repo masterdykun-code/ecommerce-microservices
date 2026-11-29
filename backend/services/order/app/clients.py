@@ -316,56 +316,6 @@ class CommerceClient:
         )
         return result
 
-    def create_refund(self, order, claim):
-        from app.schemas import RefundSnapshot
-
-        response = self._request(
-            "POST",
-            f"{self.payment_url}/internal/payments/refunds",
-            headers=self._internal_headers(),
-            timeout=15,
-            json={
-                "id": str(claim.id),
-                "order_id": str(order.id),
-                "payment_id": str(order.payment_id),
-                "customer_id": str(order.customer_id),
-                "actor_id": str(claim.reviewed_by),
-                "amount": str(claim.amount),
-                "currency": order.currency,
-                "reason": claim.reason,
-            },
-        )
-        result = self._parse(response, RefundSnapshot)
-        self._check_refund(result, order, claim)
-        return result
-
-    def read_refund(self, order, claim):
-        from app.schemas import RefundSnapshot
-
-        response = self._request(
-            "GET",
-            f"{self.payment_url}/internal/payments/refunds/{claim.id}",
-            headers=self._internal_headers(),
-            params={"customer_id": str(order.customer_id)},
-            timeout=15,
-        )
-        result = self._parse(response, RefundSnapshot)
-        self._check_refund(result, order, claim)
-        return result
-
-    @staticmethod
-    def _check_refund(result, order, claim):
-        if (
-            result.id != claim.id
-            or result.order_id != order.id
-            or result.payment_id != order.payment_id
-            or result.customer_id != order.customer_id
-            or result.amount != claim.amount
-            or result.currency != order.currency
-            or result.provider != order.payment_provider
-        ):
-            raise DependencyError(502, "Kết quả hoàn tiền không khớp giao dịch.")
-
     def require_vnpay_configuration(self):
         response = self._request("GET", f"{self.payment_url}/payments/config")
         try:

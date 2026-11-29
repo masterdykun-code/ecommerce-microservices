@@ -28,9 +28,9 @@ erDiagram
     ORDERS ||..o| CART_COMPLETIONS : "biên nhận dọn giỏ"
     ORDERS ||..o| PAYMENTS : "kết quả thu tiền"
     PAYMENT_SESSIONS ||..o| PAYMENTS : "phiên trước kết quả cuối"
-    PAYMENTS ||--o| REFUNDS : "hoàn toàn bộ"
+    PAYMENTS ||--o| REFUNDS : "lịch sử hoàn qua cổng"
     ORDERS ||--o| RETURN_REQUESTS : "yêu cầu hủy hoặc trả"
-    RETURN_REQUESTS ||..o| REFUNDS : "mã yêu cầu hoàn"
+    RETURN_REQUESTS ||..o| REFUNDS : "tham chiếu lịch sử cũ"
     COUPONS ||--o{ COUPON_USAGES : "lượt dùng"
     ORDERS ||--o| COUPON_USAGES : "giữ lượt theo đơn"
     ORDERS ||--o{ NOTIFICATION_OUTBOX : "sự kiện email"
@@ -53,7 +53,7 @@ erDiagram
 - Giá > 0, tồn kho >= 0, số lượng dòng hàng > 0.
 - Tổng đơn = tiền hàng − giảm giá + phí vận chuyển.
 - Đơn `PAID` cần payment ID và kết quả `SUCCEEDED`; chỉ đơn đã thanh toán mới được giao hàng.
-- Mỗi payment có tối đa một yêu cầu hoàn toàn bộ. Giao dịch thu tiền không bị sửa thành khoản hoàn.
+- Yêu cầu hoàn thủ công lưu `refund_method=MANUAL`, người xác nhận và thời điểm trong `return_requests`. Ràng buộc database yêu cầu người/thời điểm xác nhận khi chọn MANUAL. Giao dịch thu tiền giữ nguyên; bảng `refunds` chỉ còn là lịch sử provider cũ.
 - Mỗi khách/sản phẩm có một đánh giá. Quyền tạo đánh giá mới cần đơn đã giao và chưa hoàn tiền.
 
 ## Phần cũ và dữ liệu tạm

@@ -308,7 +308,7 @@ Không cần tạo tài khoản SMS/Twilio hoặc điền token SMS. Tính năng
 
 Tại **Hồ sơ cá nhân**, số đầu tiên được lưu trực tiếp, không cần mã. Khi đã có số, nhập số mới → **Gửi mã qua email** → nhập mã 6 chữ số từ email đăng nhập → **Xác nhận đổi số**. Không thể xóa số đã lưu; số cũ giữ nguyên nếu mã sai, hết hạn hoặc gửi mail lỗi. Mỗi số chỉ thuộc một tài khoản.
 
-Nếu `.env` cũ còn SMS_BACKEND hoặc các khóa TWILIO_*, có thể xóa chúng; không thay SMTP_PASSWORD, JWT hay mật khẩu database. Thay REQUIRE_VERIFIED_PHONE bằng REQUIRE_ACCOUNT_PHONE=true. Chi tiết API và cách tự kiểm tra tại [giỏ hàng và đổi số qua email](cart-and-phone-verification.md).
+Nếu `.env` cũ còn SMS_BACKEND hoặc các khóa TWILIO_*, có thể xóa chúng; không thay SMTP_PASSWORD, JWT hay mật khẩu database. Thay REQUIRE_VERIFIED_PHONE bằng REQUIRE_ACCOUNT_PHONE=true. Chi tiết API và cách tự kiểm tra tại [giỏ hàng và đổi số qua email](account-and-cart.md).
 
 ### 3.3. Kiểm tra trước khi phát hành
 
@@ -474,11 +474,11 @@ Admin xem nhật ký email trong chi tiết đơn. Với thư `DEAD`, sửa nguy
 |---|---|
 | `.env` ở gốc project, cả Windows và VM | `SHIPPING_FEE=25000`, `FREE_SHIPPING_THRESHOLD=500000`, `RETURN_WINDOW_DAYS=7` |
 | `.env`, `STORE_PUBLIC_URL` | URL công khai thực tế để các nút trong email mở đúng website |
-| Merchant VNPAY Sandbox | Kiểm tra quyền dùng Refund; xử lý lỗi QueryDr 99 với hỗ trợ merchant. Không tạo giao dịch hoàn khác khi kết quả còn chờ |
+| Admin → Đổi trả | Cửa hàng xử lý hoàn bên ngoài, nhập ghi chú, tích xác nhận rồi chọn **Ghi nhận đã hoàn tiền**. Không cần API Refund |
 | `.env`, `VNPAY_QUERY_IP_ADDR` | Chỉ điền IP máy chủ khi merchant yêu cầu; không cần thay nếu chưa có yêu cầu |
 | Google Cloud Console → OAuth Client → Authorized JavaScript origins | Thêm đúng `http://localhost:8080` và HTTPS domain đang phục vụ website; origin khác cần đăng ký riêng |
 
-Phí miễn vận chuyển tính trên tiền hàng sau giảm giá. Bản hiện tại hoàn toàn bộ đơn, gồm phí vận chuyển; không hỗ trợ hoàn từng món. Kiểm thử bằng provider giả đã có, nhưng vẫn phải xác minh merchant hỗ trợ trước khi dùng Refund với giao dịch Sandbox thực tế.
+Phí miễn vận chuyển tính trên tiền hàng sau giảm giá. Bản hiện tại ghi nhận hoàn toàn bộ đơn, gồm phí vận chuyển; không hỗ trợ hoàn từng món. Hoàn tiền do cửa hàng xử lý bên ngoài, website chỉ lưu xác nhận quản trị. Không còn nút truy vấn kết quả hoàn qua VNPAY. Các hướng dẫn QueryDr bên dưới dành cho phục hồi thanh toán, không dùng để hoàn tiền.
 
 ## Dọn phiên đăng nhập trên VM
 

@@ -841,17 +841,6 @@ button {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.footer-note {
-  border-left: 1px solid var(--line);
-  padding-left: 28px;
-  color: var(--olive);
-}
-.footer-note p {
-  font-family: Lora, serif;
-  font-size: 17px;
-  line-height: 1.6;
-  margin-top: 10px;
-}
 .footer-bottom {
   display: flex;
   justify-content: space-between;
@@ -1248,23 +1237,20 @@ button {
   color: var(--muted);
   margin-top: 3px;
 }
-.checkout-lines > div,
-.order-lines > div {
+.checkout-lines > div {
   display: flex;
   justify-content: space-between;
   gap: 16px;
   padding: 12px 0;
   font-size: 12px;
 }
-.checkout-lines small,
-.order-lines small {
+.checkout-lines small {
   display: block;
   font-size: 10px;
   color: var(--muted);
   margin-top: 3px;
 }
-.checkout-lines b,
-.order-lines b {
+.checkout-lines b {
   font-weight: 400;
   white-space: nowrap;
   font-size: 11px;
@@ -1340,10 +1326,6 @@ input[type='radio'] {
   margin: 20px 0;
   line-height: 1.9;
 }
-.clear-after-payment {
-  font-size: 10px;
-  margin-top: 17px;
-}
 .status-tag {
   display: inline-block;
   font-size: 10px;
@@ -1369,8 +1351,7 @@ input[type='radio'] {
   background: #eeefe8;
 }
 .product-page,
-.orders-page,
-.admin-page {
+.orders-page {
   padding-top: 30px;
   padding-bottom: 76px;
 }
@@ -1612,8 +1593,7 @@ input[type='radio'] {
   border-top: 1px solid var(--line);
   padding-top: 34px;
 }
-.orders-page,
-.admin-page {
+.orders-page {
   min-height: 65vh;
 }
 .order-list {
@@ -1625,53 +1605,6 @@ input[type='radio'] {
 .order-card {
   border: 1px solid var(--line);
   background: #fefdfa;
-}
-.order-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-  padding: 16px 24px;
-  background: #f7f7f0;
-  gap: 15px;
-}
-.order-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--olive);
-}
-.order-heading b {
-  font-size: 12px;
-  font-weight: 500;
-}
-.order-heading span {
-  font-size: 10px;
-  color: var(--muted);
-}
-.order-lines {
-  padding: 12px 24px;
-}
-.order-card-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16px 24px;
-  border-top: 1px solid var(--line);
-  gap: 15px;
-}
-.order-card-footer > div:first-child {
-  display: flex;
-  gap: 15px;
-  align-items: center;
-}
-.order-card-footer span {
-  color: var(--muted);
-  font-size: 10px;
-}
-.order-card-footer strong {
-  font-size: 18px;
-  font-weight: 500;
 }
 .order-actions {
   display: flex;
@@ -1961,9 +1894,6 @@ input[type='radio'] {
     grid-template-columns: 1.2fr 1fr 1fr;
     gap: 24px;
   }
-  .footer-note {
-    display: none;
-  }
   .detail-copy h1 {
     font-size: 31px;
   }
@@ -2004,19 +1934,6 @@ input[type='radio'] {
   }
   .review-write {
     padding: 20px;
-  }
-  .order-card-footer > div:first-child {
-    display: block;
-  }
-  .order-card-footer strong {
-    display: block;
-  }
-  .order-card-header {
-    padding: 15px 18px;
-  }
-  .order-lines,
-  .order-card-footer {
-    padding-inline: 18px;
   }
 }
 @media (max-width: 640px) {
@@ -2472,8 +2389,7 @@ input[type='radio'] {
     font-size: 11px;
   }
   .product-page,
-  .orders-page,
-  .admin-page {
+  .orders-page {
     padding-top: 22px;
     padding-bottom: 45px;
   }
@@ -2571,52 +2487,9 @@ input[type='radio'] {
     margin-top: 25px;
     gap: 18px;
   }
-  .order-card-header {
-    padding: 14px;
-    gap: 10px;
-    align-items: start;
-  }
-  .order-heading {
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .order-heading > svg {
-    width: 16px;
-  }
-  .order-heading b {
-    font-size: 10px;
-  }
-  .order-heading span {
-    font-size: 9px;
-    flex-basis: 100%;
-    margin-left: 24px;
-  }
   .status-tag {
     font-size: 8px;
     padding: 6px 8px;
-  }
-  .order-lines {
-    padding: 10px 14px;
-  }
-  .order-lines > div {
-    font-size: 11px;
-  }
-  .order-lines b {
-    font-size: 10px;
-  }
-  .order-card-footer {
-    padding: 14px;
-    flex-wrap: wrap;
-    gap: 16px;
-  }
-  .order-card-footer > div:first-child {
-    display: flex;
-    width: 100%;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .order-card-footer strong {
-    font-size: 17px;
   }
   .order-actions {
     margin-left: auto;
@@ -2624,12 +2497,6 @@ input[type='radio'] {
   .order-actions .button {
     font-size: 10px;
     min-height: 40px;
-  }
-  .admin-page .section-heading {
-    flex-wrap: wrap;
-  }
-  .admin-page .section-heading > .button {
-    font-size: 10px;
   }
   .admin-table td,
   .admin-table th {
@@ -2721,12 +2588,6 @@ input[type='radio'] {
   padding: 0 6px;
   font-weight: 600;
   font-size: 14px;
-}
-.shipping-summary {
-  padding: 14px 0;
-  color: #626858;
-  font-size: 13px;
-  line-height: 1.7;
 }
 .upload-preview {
   max-width: 160px;

@@ -43,3 +43,5 @@ Xem [schema và quan hệ](../docs/database.md), [kiến trúc](../docs/architec
 Mã Python trong `services/*/app` được định dạng bằng Ruff (có trong requirements-dev). Kiểm tra import thừa/tên chưa định nghĩa và định dạng trước khi thêm chức năng mới; không sửa migration đã phát hành để đổi lịch sử database.
 
 Ch?y `python scripts/format-backend.py` ?? ki?m tra, th?m `--write` ?? ??nh d?ng v? b? import th?a. CI ki?m tra l?i c?ng quy t?c.
+
+Đối chiếu dữ liệu đang có: `python backend/testsupport/check_live_checkout_state.py`. Lệnh đọc Order/Payment/Catalog/Cart, tính cả phí ship và hoàn tiền thủ công; không tạo giao dịch. Chạy lúc không có checkout/hoàn đang xử lý để tránh đọc hai thời điểm khác nhau giữa service.

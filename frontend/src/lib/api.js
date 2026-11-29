@@ -76,7 +76,7 @@ export function errorText(error) {
     return 'Một vài thông tin chưa hợp lệ. Bạn kiểm tra lại các ô đã nhập nhé.';
   if (error.status === 404) return 'Mục này không còn tồn tại hoặc bạn không có quyền truy cập.';
   if (/paid order|purchase/i.test(error.message))
-    return 'Bạn cần thanh toán sản phẩm này trước khi viết đánh giá.';
+    return 'Bạn cần mua và nhận hàng trước khi viết đánh giá.';
   if (/already reviewed|review.*already exists/i.test(error.message))
     return 'Bạn đã đánh giá sản phẩm này. Hãy sửa đánh giá hiện có nhé.';
   if (/stock|quantity exceeds/i.test(error.message))

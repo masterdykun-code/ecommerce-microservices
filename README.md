@@ -8,10 +8,10 @@
 - Xem/tìm sản phẩm, lọc giá/danh mục, giỏ hàng và mã giảm giá.
 - Đặt hàng, thanh toán VNPAY Sandbox, theo dõi giao hàng và đặt lại đơn thất bại.
 - Đánh giá sau khi đã nhận hàng; cửa hàng có thể phản hồi.
-- Yêu cầu hủy/trả hàng, admin duyệt và theo dõi hoàn tiền.
+- Yêu cầu hủy/trả hàng, admin duyệt và ghi nhận hoàn tiền thủ công.
 - Admin quản lý SKU, ngừng bán/mở bán lại, tồn kho, doanh thu và email đơn hàng.
 
-VNPAY Sandbox dùng tiền thử nghiệm. HTTP 200 không tự chứng minh thanh toán hoặc hoàn tiền thành công; hệ thống còn kiểm tra chữ ký và dữ liệu giao dịch.
+VNPAY Sandbox dùng tiền thử nghiệm. Thanh toán cần chữ ký và dữ liệu giao dịch hợp lệ. Hoàn tiền do cửa hàng xử lý bên ngoài và admin ghi nhận; website không tự chuyển tiền.
 
 ## Chạy bằng Docker
 
@@ -48,7 +48,7 @@ Vite mặc định ở `http://localhost:5173`; backend vẫn chạy bằng Comp
 - Ngừng bán chỉ ẩn sản phẩm khỏi danh sách bán; lịch sử đơn vẫn còn.
 - Thanh toán thất bại: đặt lại thành đơn mới, kiểm tra lại giá và kho.
 - Hủy đơn đã trả tiền khi chưa gửi hàng; trả hàng trong **7 ngày sau khi giao**. Hiện chỉ hỗ trợ yêu cầu hoàn toàn bộ đơn.
-- Tiền hoàn được ghi riêng, không sửa giao dịch thanh toán ban đầu.
+- Tiền hoàn được ghi trên yêu cầu hủy/trả, có người xác nhận, thời điểm và ghi chú; không sửa giao dịch thanh toán ban đầu.
 - Admin xem chi tiết giao dịch; thao tác đối soát thủ công cũ đã gỡ.
 - Email cũ có trạng thái `HELD` được giữ lại, không tự gửi. Worker gửi các sự kiện mới.
 
@@ -75,6 +75,9 @@ python -m venv .venv
 npm ci --prefix frontend
 .\.venv\Scripts\python.exe scripts/run-tests.py --browser
 .\.venv\Scripts\python.exe backend/testsupport/check_postgres_commerce.py
+
+# Khi Docker local đang chạy: chỉ đọc, không tạo đơn/thanh toán mới.
+.\.venv\Scripts\python.exe backend/testsupport/check_live_checkout_state.py
 ```
 
 Kiểm thử dùng database tạm, SMTP giả và thanh toán giả. Không dùng giao dịch hay email thật để chạy test. Trên Windows, test trình duyệt dùng Edge; trên Linux cần cài Chromium cho Playwright.
@@ -83,9 +86,11 @@ Kiểm thử dùng database tạm, SMTP giả và thanh toán giả. Không dùn
 
 - [Kiến trúc và luồng mua hàng](docs/architecture.md)
 - [Bảng dữ liệu và quan hệ](docs/database.md)
+- [Tài khoản, đổi số và giỏ hàng](docs/account-and-cart.md)
 - [Các chỗ cần điền thủ công](docs/manual-cloud-setup.md)
 - [Triển khai Linux VM](docs/cloud-deployment.md)
 - [Giám sát](docs/monitoring.md) · [Sao lưu/thử lỗi](docs/cloud-experiments.md)
-- [Kết quả kiểm chứng theo từng lần cập nhật](docs/implementation-verification.md)
+- [Kết quả kiểm chứng](docs/implementation-verification.md)
+- [Rà soát source và việc còn lại](docs/project-review.md)
 
 Cách tự kiểm tra giao diện và đối chiếu SQL: [mua hàng, giao hàng và hoàn tiền](docs/commerce-operations.md).

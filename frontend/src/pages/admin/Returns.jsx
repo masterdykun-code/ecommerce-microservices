@@ -10,14 +10,13 @@ const labels = {
   approve: 'Duyệt yêu cầu',
   reject: 'Từ chối',
   received: 'Đã nhận lại hàng',
-  refund: 'Xác nhận hoàn tiền',
-  refresh: 'Kiểm tra kết quả hoàn tiền',
+  refund: 'Ghi nhận đã hoàn tiền',
 };
 function actions(row) {
   if (row.status === 'REQUESTED') return ['approve', 'reject'];
   if (row.status === 'APPROVED') return [row.kind === 'RETURN' ? 'received' : 'refund'];
   if (row.status === 'RETURN_RECEIVED') return ['refund'];
-  if (row.status === 'REFUND_PENDING') return [row.refund_id ? 'refresh' : 'refund'];
+  if (['REFUND_PENDING', 'REFUND_FAILED'].includes(row.status)) return ['refund'];
   return [];
 }
 export default function Returns() {
@@ -47,6 +46,9 @@ export default function Returns() {
       if (version === sequence.current) {
         setRows(data);
         setOffset(start);
+        setSelected((current) =>
+          current ? data.find((row) => row.id === current.id) || null : null,
+        );
       }
     } catch (failure) {
       if (!signal?.aborted && version === sequence.current) setError(errorText(failure));
@@ -75,7 +77,7 @@ export default function Returns() {
       return;
     }
     if (action === 'refund' && !accepted) {
-      setActionError('Cần xác nhận số tiền trước khi gửi lệnh hoàn.');
+      setActionError('Cần xác nhận cửa hàng đã xử lý hoàn tiền.');
       return;
     }
     inFlight.current = true;
@@ -85,7 +87,12 @@ export default function Returns() {
       const result = await request(`/orders/admin/returns/${selected.id}/action`, {
         method: 'POST',
         token: session.token,
-        body: { action, expected_status: selected.status, note: note.trim() },
+        body: {
+          action,
+          expected_status: selected.status,
+          note: note.trim(),
+          ...(action === 'refund' ? { confirmed: accepted } : {}),
+        },
       });
       setSelected(result);
       setAccepted(false);
@@ -93,6 +100,7 @@ export default function Returns() {
       await load();
     } catch (failure) {
       setActionError(errorText(failure));
+      setAccepted(false);
       await load();
     } finally {
       inFlight.current = false;
@@ -106,7 +114,7 @@ export default function Returns() {
           <p className="eyebrow">CHĂM SÓC SAU MUA HÀNG</p>
           <h1>Đổi trả & hoàn tiền</h1>
           <p className="muted">
-            Duyệt yêu cầu, xác nhận nhận lại hàng và theo dõi kết quả hoàn tiền.
+            Duyệt yêu cầu, nhận lại hàng và ghi nhận khoản hoàn tiền do cửa hàng xử lý.
           </p>
         </div>
         <Button variant="outline" busy={loading} onClick={() => load()}>
@@ -202,29 +210,57 @@ export default function Returns() {
               <dd>{FULFILLMENT_STATES[selected.order.fulfillment_status]}</dd>
               <dt>Nhập lại kho</dt>
               <dd>{selected.stock_returned ? 'Đã nhập lại' : 'Chưa nhập lại'}</dd>
-              <dt>Nguồn thanh toán</dt>
+              <dt>Thanh toán ban đầu</dt>
               <dd>
                 {selected.order.payment_provider === 'mock' ? 'Mock thử nghiệm' : 'VNPAY Sandbox'}
               </dd>
+              <dt>Hình thức ghi nhận hoàn</dt>
+              <dd>
+                {selected.refund_method === 'MANUAL'
+                  ? 'Quản trị xác nhận'
+                  : selected.refund_method === 'PROVIDER'
+                    ? 'Cổng thanh toán (lịch sử)'
+                    : 'Chưa ghi nhận'}
+              </dd>
+              {selected.refunded_at && (
+                <>
+                  <dt>Ngày ghi nhận</dt>
+                  <dd>{date(selected.refunded_at)}</dd>
+                </>
+              )}
             </dl>
           </div>
           {selected.status === 'REFUND_PENDING' && (
             <p className="pending-note" role="status">
-              Đang chờ kết quả xác thực từ cổng. Trạng thái này chưa xác nhận tiền đã được hoàn.
+              Cửa hàng cần xử lý hoàn tiền rồi ghi nhận tại đây. Trạng thái này chưa xác nhận đã
+              hoàn tất.
             </p>
           )}
           {selected.status === 'REFUND_FAILED' && (
             <p className="form-error" role="alert">
-              Cổng chưa hoàn tiền thành công. Cần kiểm tra trên merchant trước khi xử lý tiếp.
+              Yêu cầu cũ chưa hoàn tất. Cửa hàng có thể xử lý bên ngoài rồi ghi nhận kết quả tại
+              đây.
             </p>
           )}
           {selected.status === 'REFUNDED' && (
             <p className="reconciliation-message" role="status">
-              Đã nhận xác nhận hoàn tiền. Giao dịch thanh toán ban đầu vẫn được giữ trong lịch sử.
+              Đã lưu xác nhận hoàn tiền. Giao dịch thanh toán ban đầu vẫn được giữ trong lịch sử.
             </p>
           )}
           {actions(selected).length > 0 && (
             <div className="form-stack">
+              {actions(selected).includes('refund') && (
+                <p className="muted">
+                  Thao tác này lưu xác nhận của quản trị; hệ thống không tự chuyển tiền. Hãy ghi rõ
+                  cách hoàn tiền và thông tin tham chiếu nếu có.
+                </p>
+              )}
+              {selected.last_error === 'RETURN_STOCK_UNAVAILABLE' && (
+                <p className="form-error" role="alert">
+                  Chưa cập nhật được nhập kho. Hãy thử ghi nhận lại khi dịch vụ hoạt động; hàng sẽ
+                  không được nhập lặp.
+                </p>
+              )}
               <label>
                 Ghi chú xử lý
                 <textarea
@@ -243,7 +279,7 @@ export default function Returns() {
                     checked={accepted}
                     onChange={(event) => setAccepted(event.target.checked)}
                   />
-                  Tôi đã kiểm tra đơn và đồng ý hoàn toàn bộ {money(selected.amount)}.
+                  Tôi xác nhận cửa hàng đã xử lý hoàn toàn bộ {money(selected.amount)} cho khách.
                 </label>
               )}
               {actionError && (

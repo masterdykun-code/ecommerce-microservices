@@ -57,6 +57,7 @@ jobs:
       - run: python backend/testsupport/check_postgres_vnpay.py
       - run: python backend/testsupport/check_postgres_commerce.py
       - run: python backend/testsupport/check_postgres_notifications.py
+      - run: python backend/testsupport/check_live_checkout_state.py
       - run: docker compose -f compose.yml -f compose.mail.yml -f compose.monitoring.yml up -d --wait --wait-timeout 180
       - run: python scripts/check-stack.py --monitoring
       - run: docker run --rm --entrypoint promtool -v "$PWD/deploy/monitoring:/etc/prometheus:ro" prom/prometheus:v3.13.5 test rules /etc/prometheus/alert-tests.yml

@@ -190,7 +190,7 @@ export default function Dashboard() {
   const metrics = [
     ['Doanh thu thanh toán', data?.summary.revenue_amount, 'Sau giảm giá, từ đơn đã thanh toán'],
     ['Đơn đã thanh toán', data?.summary.paid_orders, 'Theo ngày xác nhận thanh toán'],
-    ['Đã hoàn tiền', data?.summary.refund_amount, 'Theo ngày cổng xác nhận hoàn tiền'],
+    ['Tiền hoàn ghi nhận', data?.summary.refund_amount, 'Theo ngày cửa hàng ghi nhận'],
     ['Thu ròng', data?.summary.net_amount, 'Tiền đã thu trừ tiền đã hoàn'],
   ];
   return (
@@ -386,8 +386,8 @@ export default function Dashboard() {
             </section>
           </div>
           <p className="console-footnote">
-            Số liệu thử nghiệm, gồm phí vận chuyển. Tiền hoàn được tính theo ngày cổng xác nhận;
-            chưa tính thuế và chi phí vận hành. Tuần bắt đầu vào thứ Hai.
+            Số liệu thử nghiệm, gồm phí vận chuyển. Tiền hoàn được tính theo ngày ghi nhận của cửa
+            hàng; chưa tính thuế và chi phí vận hành. Tuần bắt đầu vào thứ Hai.
           </p>
           {data.summary.estimated_paid_orders > 0 && (
             <p className="pending-note">

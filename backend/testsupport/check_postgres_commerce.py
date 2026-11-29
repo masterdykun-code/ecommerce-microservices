@@ -63,71 +63,58 @@ with engine.begin() as c:
 command.upgrade(config,'head')
 from app.database import Base
 from app.models import Payment,Refund
-from app import refunds
-from fastapi import HTTPException
-calls=[];lock=threading.Lock()
-def provider(row,session):
-    with lock:calls.append(row.id)
-    time.sleep(.05)
-    return 'SUCCEEDED','999999'
-refunds.provider_submit=provider
-body=refunds.RefundCreate(id=rid,order_id=oid,payment_id=pid,customer_id=cid,actor_id=actor,amount='10000',currency='VND',reason='Isolated PostgreSQL approved return')
-def request(_):
-    with factory() as db:
-        try:return refunds.create_refund(body,db)['status']
-        except HTTPException as error:return error.status_code
-with ThreadPoolExecutor(max_workers=8) as pool:responses=list(pool.map(request,range(8)))
-assert all(state in ('PENDING','SUCCEEDED',409) for state in responses)
-assert len(calls)==1
+from app.refund_history import list_refunds
+from app.main import app
 with factory() as db:
-    assert db.query(Refund).count()==1 and db.get(Refund,rid).status=='SUCCEEDED'
+    db.add(Refund(id=rid,order_id=oid,payment_id=pid,customer_id=cid,actor_id=actor,amount=10000,currency='VND',reason='Historical pending provider request',provider='vnpay_sandbox',status='PENDING',provider_request_id=uuid4().hex,last_error='REFUND_SERVICE_UNAVAILABLE'))
+    db.commit()
+    history=list_refunds(offset=0,limit=20,db=db)
+    assert len(history)==1 and history[0]['status']=='PENDING'
     assert db.get(Payment,pid).status=='SUCCEEDED' and db.get(Payment,pid).amount==10000
+assert '/internal/payments/refunds' not in app.openapi()['paths']
 with engine.connect() as c:assert compare_metadata(MigrationContext.configure(c),Base.metadata)==[]
-print(json.dumps({'service':'payment','legacy_payment_preserved':True,'concurrent_refunds':8,'provider_calls':1,'real_refunds':0,'metadata_diff':0}))
+print(json.dumps({'service':'payment','legacy_payment_and_refund_preserved':True,'provider_refund_routes_retired':True,'real_refunds':0,'metadata_diff':0}))
 engine.dispose()
 """
 
 ORDER = r"""
 command.upgrade(config,'0007_notifications_reconcile')
-oid,cid,pid,rid,actor=uuid4(),uuid4(),uuid4(),uuid4(),uuid4()
+oid,cid,pid,rid,actor,old_refund_id=uuid4(),uuid4(),uuid4(),uuid4(),uuid4(),uuid4()
 with engine.begin() as c:
     c.execute(text("INSERT INTO orders (id,customer_id,idempotency_key,status,total_amount,subtotal_amount,discount_amount,currency,payment_id,payment_status,cart_cleanup_status) VALUES (:id,:cid,:key,'PAID',10000,10000,0,'VND',:pid,'SUCCEEDED','APPLIED')"),{'id':oid,'cid':cid,'key':str(uuid4()),'pid':pid})
+command.upgrade(config,'0008_commerce_operations')
+with engine.begin() as c:
+    c.execute(text("INSERT INTO return_requests (id,order_id,customer_id,kind,reason,status,amount,reviewed_by,stock_returned,refund_id,last_error) VALUES (:id,:oid,:cid,'CANCEL','Approved cancellation','REFUND_PENDING',10000,:actor,false,:ref,'REFUND_SERVICE_UNAVAILABLE')"),{'id':rid,'oid':oid,'cid':cid,'actor':actor,'ref':old_refund_id})
 command.upgrade(config,'head')
 from app.database import Base
 from app.models import Order,OrderItem,ReturnRequest,NotificationOutbox
 from app.returns import handle_return,ReturnAction
-from app.schemas import RefundSnapshot
 from commerce_security import Principal
 from fastapi import HTTPException
-from sqlalchemy.exc import IntegrityError
 with factory() as db:
-    old=db.get(Order,oid)
+    old=db.get(Order,oid);claim=db.get(ReturnRequest,rid)
     assert old.total_amount==10000 and old.shipping_fee==0 and old.payment_id==pid
-    db.add(OrderItem(order_id=oid,product_id=1,product_name='Legacy',quantity=1,unit_price=10000))
-    db.add(ReturnRequest(id=rid,order_id=oid,customer_id=cid,kind='CANCEL',reason='Approved cancellation',status='REFUND_PENDING',amount=10000,reviewed_by=actor,stock_returned=False))
-    db.commit()
-lock=threading.Lock();stock=[False];refunds={}
+    assert claim.status=='REFUND_PENDING' and claim.refund_id==old_refund_id and claim.refund_method is None
+    db.add(OrderItem(order_id=oid,product_id=1,product_name='Legacy',quantity=1,unit_price=10000));db.commit()
+lock=threading.Lock();stock_calls=[]
 class Client:
     def return_stock(self,order):
-        with lock:stock[0]=True
-    def create_refund(self,order,row):
-        with lock:
-            refunds.setdefault(row.id,RefundSnapshot(id=row.id,order_id=oid,payment_id=pid,customer_id=cid,amount=10000,currency='VND',status='SUCCEEDED',provider='vnpay_sandbox'))
+        with lock:stock_calls.append(order.id)
         time.sleep(.03)
-        return refunds[row.id]
-    def read_refund(self,order,row):return refunds[row.id]
-payload=ReturnAction(action='refund',expected_status='REFUND_PENDING',note='Isolated concurrent refund action')
+payload=ReturnAction(action='refund',expected_status='REFUND_PENDING',note='Handled manually outside application',confirmed=True)
 def action(_):
     with factory() as db:
         try:return handle_return(rid,payload,Principal(actor,'admin'),db,Client())['status']
         except HTTPException as error:return error.status_code
 with ThreadPoolExecutor(max_workers=8) as pool:responses=list(pool.map(action,range(8)))
-assert all(state in ('REFUNDED',409) for state in responses) and stock[0] and len(refunds)==1
+assert all(state in ('REFUNDED',409) for state in responses) and stock_calls==[oid]
 with factory() as db:
-    assert db.get(Order,oid).status=='PAID' and db.get(ReturnRequest,rid).status=='REFUNDED'
+    claim=db.get(ReturnRequest,rid)
+    assert db.get(Order,oid).status=='PAID' and claim.status=='REFUNDED'
+    assert claim.refund_method=='MANUAL' and claim.refund_confirmed_by==actor and claim.refund_id==old_refund_id
     assert db.query(NotificationOutbox).filter(NotificationOutbox.kind=='REFUND_SUCCEEDED').count()==1
 with engine.connect() as c:assert compare_metadata(MigrationContext.configure(c),Base.metadata)==[]
-print(json.dumps({'service':'order','legacy_total_preserved':True,'concurrent_actions':8,'refund_intents':1,'success_notifications':1,'real_emails':0,'metadata_diff':0}))
+print(json.dumps({'service':'order','legacy_total_and_provider_reference_preserved':True,'concurrent_manual_confirmations':8,'restocks':1,'success_notifications':1,'real_emails':0,'metadata_diff':0}))
 engine.dispose()
 """
 

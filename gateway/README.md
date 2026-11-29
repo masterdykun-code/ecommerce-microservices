@@ -26,7 +26,7 @@ Compose mặc định chỉ publish gateway trên `127.0.0.1:8080`; các service
 
 Ví dụ đăng nhập: `POST http://localhost:8080/auth/login`. API bảo vệ nhận `Authorization: Bearer <token>` như trước. Checkout cần giữ `Idempotency-Key`; retry thanh toán cần cùng order ID/outcome. Tài liệu Swagger dùng schema `/openapi/{service}.json`; đường dẫn health trong schema được đổi sang `/health/{service}` để Try it out gọi đúng backend. Route nội bộ có thể xuất hiện trong schema gốc nhưng luôn bị gateway chặn.
 
-`GET /health` chỉ xác nhận Nginx đang phản hồi, không kiểm tra database/backend. Dùng `/health/{service}` và dữ liệu nghiệp vụ để kiểm tra toàn hệ thống. Xem [hướng dẫn mua hàng và đối chiếu PostgreSQL](../docs/checkout-verification.md).
+`GET /health` chỉ xác nhận Nginx đang phản hồi, không kiểm tra database/backend. Dùng `/health/{service}` và dữ liệu nghiệp vụ để kiểm tra toàn hệ thống. Xem [hướng dẫn mua hàng và đối chiếu PostgreSQL](../docs/commerce-operations.md).
 
 ## Chặn truy cập nội bộ và giữ giao tiếp đúng
 

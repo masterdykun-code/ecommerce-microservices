@@ -2,12 +2,14 @@
 
 from decimal import Decimal
 from email.message import EmailMessage
+from email.policy import SMTP as SMTP_POLICY
 from email.utils import formataddr, parseaddr
 from html import escape
 import os
 import smtplib
 import ssl
 from urllib.parse import urlsplit
+from unicodedata import normalize
 
 COPY = {
     "RETURN_REQUESTED": (
@@ -20,7 +22,7 @@ COPY = {
     ),
     "REFUND_SUCCEEDED": (
         "Đã ghi nhận hoàn tiền",
-        "Cổng thanh toán đã xác nhận hoàn tiền cho đơn hàng. Bạn có thể xem kết quả trong mục Đơn hàng.",
+        "Cửa hàng đã ghi nhận hoàn tiền cho đơn hàng theo thông tin xử lý bên ngoài. Bạn có thể xem kết quả trong mục Đơn hàng.",
     ),
     "ORDER_PLACED": (
         "Mộc đã nhận đơn hàng",
@@ -70,9 +72,10 @@ def render(payload):
             "Đơn hàng đã hết hạn thanh toán",
             "Đơn đã hết thời gian giữ hàng và được hủy. Bạn có thể đặt lại để kiểm tra giá và tồn kho mới nhất.",
         )
-    greeting = (payload.get("shipping") or {}).get("full_name") or "bạn"
+    title, intro = normalize("NFC", title), normalize("NFC", intro)
+    greeting = normalize("NFC", (payload.get("shipping") or {}).get("full_name") or "bạn")
     lines = [
-        f"{item['name']} · {item['quantity']} × {amount(item['unit_price'])}"
+        f"{normalize('NFC', item['name'])} · {item['quantity']} × {amount(item['unit_price'])}"
         for item in payload["items"]
     ]
     plain = f"Xin chào {greeting},\n\n{intro}\nĐơn hàng #{ref}\n\n" + "\n".join(lines)
@@ -99,14 +102,14 @@ def render(payload):
     url = base + "/don-hang"
     plain += f"\nTheo dõi đơn hàng: {url}\n\nMộc · Đồ dùng cho ngày thường\nEmail tự động, vui lòng không trả lời."
     rows = "".join(
-        f'<tr><td style="padding:12px 0;border-bottom:1px solid #e6e8de;">{escape(item["name"])}<br><small>Số lượng {int(item["quantity"])}</small></td><td align="right" style="padding-left:12px;white-space:nowrap;">{escape(amount(Decimal(str(item["unit_price"])) * item["quantity"]))}</td></tr>'
+        f'<tr><td style="padding:12px 0;border-bottom:1px solid #e6e8de;">{escape(normalize("NFC", item["name"]))}<br><small>Số lượng {int(item["quantity"])}</small></td><td align="right" style="padding-left:12px;white-space:nowrap;">{escape(amount(Decimal(str(item["unit_price"])) * item["quantity"]))}</td></tr>'
         for item in payload["items"]
     )
     html = f'''<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)}</title></head>
 <body style="margin:0;background:#f3f3ed;"><table role="presentation" width="100%" style="font-family:Arial,Helvetica,sans-serif;color:#30372d;"><tr><td align="center" style="padding:28px 14px;">
 <table role="presentation" width="560" style="width:100%;max-width:560px;"><tr><td style="padding:0 4px 22px;color:#46543e;font:42px Georgia,serif;">mộc.</td></tr>
 <tr><td style="background:#fff;border:1px solid #dedfd4;border-top:3px solid #46543e;padding:28px 24px;">
-<p style="margin:0 0 16px;color:#737b6e;font-size:12px;">ĐƠN HÀNG #{ref}</p><h1 style="font:28px/1.35 Georgia,serif;margin:0 0 24px;">{escape(title)}</h1>
+<p style="margin:0 0 16px;color:#737b6e;font-size:12px;">ĐƠN HÀNG #{ref}</p><h1 style="font-family:Arial,Helvetica,sans-serif;font-size:26px;font-weight:600;line-height:1.45;letter-spacing:normal;word-spacing:normal;margin:0 0 24px;">{escape(title)}</h1>
 <p style="font-size:15px;line-height:1.8;">Xin chào {escape(greeting)},</p><p style="font-size:15px;line-height:1.8;">{escape(intro)}</p>
 <table role="presentation" width="100%" style="font-size:14px;line-height:1.7;margin:20px 0;">{rows}</table>
 <p style="font-size:13px;color:#737b6e;">Tiền hàng: {escape(amount(payload["subtotal_amount"]))}<br>Giảm giá: {escape(amount(payload["discount_amount"]))}<br>Phí vận chuyển: {escape(amount(payload.get("shipping_fee", 0)))}</p>
@@ -130,13 +133,13 @@ def send_event(recipient, event_id, payload):
         raise DeliveryError("RECIPIENT_INVALID")
     subject, plain, html = render(payload)
     name, address = parseaddr(sender)
-    message = EmailMessage()
+    message = EmailMessage(policy=SMTP_POLICY)
     message["From"] = sender if name else formataddr(("Mộc", address))
     message["To"], message["Subject"] = recipient, subject
     message["Message-ID"] = f"<moc-order-{event_id}@{address.rsplit('@', 1)[-1]}>"
     message["Auto-Submitted"] = "auto-generated"
-    message.set_content(plain)
-    message.add_alternative(html, subtype="html")
+    message.set_content(plain, charset="utf-8", cte="base64")
+    message.add_alternative(html, subtype="html", charset="utf-8", cte="base64")
     implicit = os.getenv("SMTP_SSL", "false").lower() == "true"
     starttls = os.getenv("SMTP_STARTTLS", "true").lower() == "true"
     try:

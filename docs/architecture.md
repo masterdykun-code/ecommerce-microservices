@@ -20,7 +20,7 @@ flowchart TB
     T -->|Kiểm tra sản phẩm| C
     O -->|Đọc giỏ, dọn phần đã mua| T
     O -->|Giữ, chốt, nhả hoặc nhập lại kho| C
-    O -->|Phiên thanh toán và hoàn tiền| P
+    O -->|Phiên thanh toán| P
     R -->|Xác nhận đã giao hàng| O
     R -->|Kiểm tra sản phẩm| C
     P --> V[VNPAY Sandbox]
@@ -50,8 +50,8 @@ Hai worker dùng code/database của Order, không phải hai microservice mới
 - Đơn thanh toán thất bại được đặt lại thành đơn mới. Giá/kho kiểm tra lại; `replaces_order_id` nối về đơn cũ.
 - Đơn đã trả tiền có thể yêu cầu hủy khi chưa gửi hàng, hoặc yêu cầu trả trong thời hạn sau giao hàng.
 - Admin duyệt. Với trả hàng, cần xác nhận đã nhận lại hàng trước khi hoàn tiền.
-- Product nhập lại kho theo biên nhận cũ một lần. Payment lưu khoản hoàn trong bảng riêng.
-- Chỉ ghi `REFUNDED` khi số tiền và kết quả có chữ ký hợp lệ. Phản hồi chưa rõ giữ `REFUND_PENDING`; không tự gửi lại lệnh hoàn vì có thể gây hoàn lặp.
+- Product nhập lại kho theo biên nhận cũ một lần. Admin ghi nhận khoản hoàn thủ công trên yêu cầu hủy/trả.
+- Chỉ ghi `REFUNDED` sau khi admin xác nhận đã xử lý hoàn bên ngoài, có ghi chú và nhập kho thành công. Lưu người xác nhận, thời điểm, hình thức `MANUAL`; không gọi API Refund/QueryDr cho hoàn tiền.
 - Giao dịch thu tiền và lịch sử đơn ban đầu được giữ nguyên. Báo cáo ghi khoản hoàn ở ngày xác nhận hoàn tiền.
 
 ## Email

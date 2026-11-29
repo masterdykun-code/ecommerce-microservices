@@ -738,12 +738,6 @@
   padding-top: 16px;
   margin-top: 15px;
 }
-.order-discount-note {
-  background: #f2f4eb;
-  padding: 12px 24px;
-  font-size: 10px;
-  color: #6b7b59;
-}
 @media (max-width: 1100px) {
   .console-layout {
     grid-template-columns: 145px minmax(0, 1fr);

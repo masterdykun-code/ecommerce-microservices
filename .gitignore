@@ -21,3 +21,9 @@ media/
 
 .deploy/
 results/
+
+# Local editor settings and generated analysis files
+.vscode/
+.ruff_cache/
+.coverage
+htmlcov/

@@ -40,18 +40,29 @@ def smtp(monkeypatch):
 
         def send_message(self, message):
             # Decode the wire format as a recipient's email client would.
-            calls.append(("message", BytesParser(policy=policy.default).parsebytes(message.as_bytes())))
+            calls.append(
+                ("message", BytesParser(policy=policy.default).parsebytes(message.as_bytes()))
+            )
 
-    monkeypatch.setattr(mail.smtplib, "SMTP", lambda host, port, **kwargs: Connection("smtp", host, port, **kwargs))
-    monkeypatch.setattr(mail.smtplib, "SMTP_SSL", lambda host, port, **kwargs: Connection("ssl", host, port, **kwargs))
+    monkeypatch.setattr(
+        mail.smtplib, "SMTP", lambda host, port, **kwargs: Connection("smtp", host, port, **kwargs)
+    )
+    monkeypatch.setattr(
+        mail.smtplib,
+        "SMTP_SSL",
+        lambda host, port, **kwargs: Connection("ssl", host, port, **kwargs),
+    )
     return calls
 
 
-@pytest.mark.parametrize("purpose,subject,wording", [
-    ("verify", "Mộc · Xác thực email", "xác thực địa chỉ email"),
-    ("reset", "Mộc · Đặt lại mật khẩu", "Mật khẩu hiện tại chưa thay đổi"),
-    ("phone_change", "Mộc · Xác nhận thay đổi số điện thoại", "Số hiện tại được giữ nguyên"),
-])
+@pytest.mark.parametrize(
+    "purpose,subject,wording",
+    [
+        ("verify", "Mộc · Xác thực email", "xác thực địa chỉ email"),
+        ("reset", "Mộc · Đặt lại mật khẩu", "Mật khẩu hiện tại chưa thay đổi"),
+        ("phone_change", "Mộc · Xác nhận thay đổi số điện thoại", "Số hiện tại được giữ nguyên"),
+    ],
+)
 def test_sends_readable_multipart_email_for_each_purpose(smtp, purpose, subject, wording):
     mail.send_code("customer@example.com", "004219", purpose)
     assert [step[0] for step in smtp] == ["smtp", "starttls", "login", "message"]
@@ -101,10 +112,15 @@ def test_preserves_explicit_sender_display_name(smtp, monkeypatch):
     assert parseaddr(str(smtp[-1][1]["From"])) == ("Mộc hỗ trợ", "support@example.com")
 
 
-@pytest.mark.parametrize("error", [OSError("connection timed out"), smtplib.SMTPException("test-only-password")])
-def test_transport_failure_reports_unavailable_without_leaking_credentials(smtp, monkeypatch, error):
+@pytest.mark.parametrize(
+    "error", [OSError("connection timed out"), smtplib.SMTPException("test-only-password")]
+)
+def test_transport_failure_reports_unavailable_without_leaking_credentials(
+    smtp, monkeypatch, error
+):
     def fail(*args, **kwargs):
         raise error
+
     monkeypatch.setattr(mail.smtplib, "SMTP", fail)
     with pytest.raises(HTTPException) as result:
         mail.send_code("customer@example.com", "004219", "verify")
@@ -114,7 +130,7 @@ def test_transport_failure_reports_unavailable_without_leaking_credentials(smtp,
 
 
 def test_renderer_escapes_recipient_in_html():
-    recipient = '\"><img src=x onerror=alert(1)>@example.com'
+    recipient = '"><img src=x onerror=alert(1)>@example.com'
     content = render_code_email(recipient, "004219", "verify")
     assert "<img" not in content.html
     assert "&lt;img" in content.html and "&quot;" in content.html
@@ -136,12 +152,62 @@ def test_unknown_purpose_is_never_sent(smtp):
 
 def test_multipart_delivery_through_integration_smtp_sink(tmp_path, monkeypatch):
     from testsupport.smtp import MailServer
+
     sink = MailServer(tmp_path / "mail.jsonl")
     try:
-        for key, value in {"SMTP_HOST":"127.0.0.1", "SMTP_PORT":str(sink.port), "SMTP_FROM":"shop@example.com",
-                           "SMTP_USERNAME":"", "SMTP_STARTTLS":"false", "SMTP_SSL":"false"}.items():
+        for key, value in {
+            "SMTP_HOST": "127.0.0.1",
+            "SMTP_PORT": str(sink.port),
+            "SMTP_FROM": "shop@example.com",
+            "SMTP_USERNAME": "",
+            "SMTP_STARTTLS": "false",
+            "SMTP_SSL": "false",
+        }.items():
             monkeypatch.setenv(key, value)
         mail.send_code("recipient@example.com", "004219", "verify")
-        assert sink.messages == {"recipient@example.com":["004219"]}
+        assert sink.messages == {"recipient@example.com": ["004219"]}
     finally:
         sink.close()
+
+
+@pytest.mark.parametrize("purpose", ["verify", "reset", "phone_change"])
+def test_smtp_encoding_and_heading_preserve_vietnamese(smtp, purpose):
+    from html.parser import HTMLParser
+    from app.email_templates import render_code_email
+
+    class Heading(HTMLParser):
+        def __init__(self, html):
+            super().__init__()
+            self.active = False
+            self.style = ""
+            self.text = ""
+            self.feed(html)
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "h1":
+                self.active = True
+                self.style = dict(attrs).get("style", "")
+
+        def handle_endtag(self, tag):
+            if tag == "h1":
+                self.active = False
+
+        def handle_data(self, data):
+            if self.active:
+                self.text += data
+
+    mail.send_code("sink@example.test", "004219", purpose)
+    message = smtp[-1][1]
+    expected = render_code_email("sink@example.test", "004219", purpose)
+    plain = message.get_body(preferencelist=("plain",))
+    html = message.get_body(preferencelist=("html",))
+    for part in (plain, html):
+        assert (
+            part.get_content_charset() == "utf-8" and part["Content-Transfer-Encoding"] == "base64"
+        )
+    assert plain.get_content().replace("\r\n", "\n").rstrip("\n") == expected.text.rstrip("\n")
+    assert html.get_content().replace("\r\n", "\n").rstrip("\n") == expected.html.rstrip("\n")
+    heading = Heading(html.get_content())
+    assert "font-family:Arial,Helvetica,sans-serif" in heading.style
+    assert "letter-spacing:normal" in heading.style and "Georgia" not in heading.style
+    assert "004219" in html.get_content()

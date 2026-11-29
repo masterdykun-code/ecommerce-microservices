@@ -12,9 +12,9 @@ Giao dịch trùng được xử lý theo khóa ổn định. Thiếu chữ ký,
 
 ## Hoàn tiền
 
-`POST /internal/payments/refunds` chỉ nhận từ service có token nội bộ. Hoàn toàn bộ, tối đa một giao dịch hoàn cho mỗi payment. API lưu yêu cầu trước khi gọi provider; retry đọc lại cùng yêu cầu, không tự gửi tiền lần nữa.
+Luồng hiện tại do cửa hàng xử lý bên ngoài và admin ghi nhận tại Order Service. Không gửi lệnh Refund hoặc truy vấn kết quả hoàn tiền qua VNPAY. Thanh toán, IPN và QueryDr phục hồi **thanh toán** vẫn hoạt động như trước.
 
-Phản hồi được kiểm tra chữ ký riêng cho Refund và đầy đủ thông tin giao dịch. Chưa rõ kết quả giữ `PENDING`. Giao dịch thu ban đầu luôn giữ nguyên. Kiểm tra hoàn chờ qua API đọc; nếu không có mã hoàn từ provider, cần tra cứu merchant/hỗ trợ, không bấm tạo hoàn khác.
+Bảng `refunds` và migration cũ giữ lịch sử các yêu cầu đã gửi. `GET /payments/admin/refunds` chỉ đọc dữ liệu này; cần quyền admin. Các route nội bộ tạo/truy vấn hoàn tiền đã gỡ. Khoản hoàn thủ công mới nằm trong `order_db.return_requests`, không sửa payment thu ban đầu.
 
 ## Cấu hình VNPAY thủ công
 
@@ -31,6 +31,6 @@ VNPAY_RETURN_URL=http://localhost:8080/thanh-toan/ket-qua
 
 `VNPAY_QUERY_IP_ADDR` chỉ điền IP máy chủ nếu merchant yêu cầu. Không dùng IP của trình duyệt để đại diện máy chủ gọi API. Sau khi sửa `.env`, tạo lại Payment, Order và worker bằng Compose.
 
-Merchant cần hỗ trợ API Refund. **Chưa xác minh hoàn tiền với merchant thật/Sandbox hiện tại**; kiểm thử tự động dùng provider giả. QueryDr của merchant từng trả lỗi 99; HTTP 200 kèm lỗi này không xác nhận giao dịch. Xem [việc cần làm thủ công](../../../docs/manual-cloud-setup.md).
+Không cần quyền Refund để dùng luồng ghi nhận hoàn thủ công hiện tại. QueryDr của merchant từng trả lỗi 99; HTTP 200 kèm lỗi này không xác nhận giao dịch. Xem [việc cần làm thủ công](../../../docs/manual-cloud-setup.md).
 
 Tham số và chữ ký tham chiếu [tài liệu chính thức VNPAY](https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr%26refund.html). Kiểm thử: `python -m pytest backend/services/payment/tests -q` từ thư mục gốc.

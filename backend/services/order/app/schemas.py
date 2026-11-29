@@ -325,15 +325,3 @@ class NotificationContact(BaseModel):
         if "\r" in value or "\n" in value or "@" not in value or parseaddr(value)[1] != value:
             raise ValueError("Invalid notification address")
         return value
-
-
-class RefundSnapshot(BaseModel):
-    id: UUID
-    order_id: UUID
-    payment_id: UUID
-    customer_id: UUID
-    amount: Decimal = Field(gt=0, max_digits=26, decimal_places=2)
-    currency: Literal["VND"]
-    status: Literal["PENDING", "SUCCEEDED", "FAILED"]
-    provider: Literal["mock", "vnpay_sandbox"]
-    last_error: str | None = None

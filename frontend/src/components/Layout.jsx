@@ -240,8 +240,8 @@ export function Information() {
           <li>
             <b>Thanh toán và theo dõi đơn</b>
             <span>
-              Thanh toán qua VNPAY Sandbox, kết quả được cập nhật tự động. Với đơn đã thanh toán
-              thành công, bạn có thể viết đánh giá sản phẩm.
+              Thanh toán qua VNPAY Sandbox, kết quả được cập nhật tự động. Sau khi đơn đã giao, bạn
+              có thể viết đánh giá sản phẩm.
             </span>
           </li>
         </ol>

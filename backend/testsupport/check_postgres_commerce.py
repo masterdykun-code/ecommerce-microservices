@@ -98,7 +98,8 @@ with factory() as db:
     db.add(OrderItem(order_id=oid,product_id=1,product_name='Legacy',quantity=1,unit_price=10000));db.commit()
 lock=threading.Lock();stock_calls=[]
 class Client:
-    def return_stock(self,order):
+    def return_stock(self,order,items):
+        assert items==[{'product_id':1,'quantity':1}]
         with lock:stock_calls.append(order.id)
         time.sleep(.03)
 payload=ReturnAction(action='refund',expected_status='REFUND_PENDING',note='Handled manually outside application',confirmed=True)
@@ -107,7 +108,15 @@ def action(_):
         try:return handle_return(rid,payload,Principal(actor,'admin'),db,Client())['status']
         except HTTPException as error:return error.status_code
 with ThreadPoolExecutor(max_workers=8) as pool:responses=list(pool.map(action,range(8)))
-assert all(state in ('REFUNDED',409) for state in responses) and stock_calls==[oid]
+assert responses.count('REFUNDED')==1 and responses.count(409)==7 and not stock_calls
+restock=ReturnAction(action='restock',expected_status='REFUNDED',note='Confirmed unsent stock')
+def apply_stock(_):
+    with factory() as db:
+        try:return handle_return(rid,restock,Principal(actor,'admin'),db,Client())['restock_status']
+        except HTTPException as error:return error.status_code
+with ThreadPoolExecutor(max_workers=8) as pool:stock_responses=list(pool.map(apply_stock,range(8)))
+assert 'APPLIED' in stock_responses and all(result in ('APPLIED',409) for result in stock_responses)
+assert stock_calls==[oid]
 with factory() as db:
     claim=db.get(ReturnRequest,rid)
     assert db.get(Order,oid).status=='PAID' and claim.status=='REFUNDED'

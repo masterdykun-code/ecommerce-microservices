@@ -21,6 +21,6 @@ Mã email hết hạn sau 10 phút; server giới hạn gửi lại và số l�
 
 ## Vận hành
 
-Tại thư mục gốc, `python scripts/auth-cleanup.py` xem trước số phiên/mã hết hạn có thể dọn. Thêm `--apply --keep-days 1` để áp dụng. Lệnh không xóa tài khoản, lịch sử quản trị hoặc dữ liệu mua hàng. Lịch chạy trên VM: [hướng dẫn thủ công](../../../docs/manual-cloud-setup.md#dọn-phiên-đăng-nhập-trên-vm).
+Tại thư mục gốc, `python scripts/auth-cleanup.py` xem trước số phiên/mã hết hạn có thể dọn. Thêm `--apply --keep-days 1` để áp dụng. Lệnh không xóa tài khoản, lịch sử quản trị hoặc dữ liệu mua hàng. Lịch chạy trên VM: [lịch dọn phiên trên systemd](../../../deploy/systemd/commerce-auth-cleanup.timer).
 
-Cấu hình Google origins và SMTP: [hướng dẫn triển khai](../../../docs/manual-cloud-setup.md). Kiểm thử: `python -m pytest backend/services/auth/tests -q` từ thư mục gốc.
+Điền cấu hình Google và SMTP theo [.env.example](../../../.env.example). Thêm địa chỉ giao diện đang sử dụng vào mục Authorized JavaScript origins của OAuth Web client. Kiểm thử: `python -m pytest backend/services/auth/tests -q` từ thư mục gốc.

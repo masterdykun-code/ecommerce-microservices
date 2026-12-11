@@ -22,6 +22,7 @@ from app.schemas import (
     ProductUpdate,
     StockReservationCreate,
     StockReservationRead,
+    StockReturn,
 )
 
 
@@ -228,13 +229,18 @@ def _reservation_items(session: Session, order_id: UUID) -> list[InventoryReserv
 
 
 def _reservation_response(session: Session, reservation: InventoryReservation) -> dict:
+    items = _reservation_items(session, reservation.order_id)
     return {
         "order_id": reservation.order_id,
         "status": reservation.status,
-        "items": [
-            {"product_id": item.product_id, "quantity": item.quantity}
-            for item in _reservation_items(session, reservation.order_id)
-        ],
+        "items": [{"product_id": item.product_id, "quantity": item.quantity} for item in items],
+        "restocked_items": [
+            {"product_id": item.product_id, "quantity": item.restocked_quantity}
+            for item in items
+            if item.restocked_quantity
+        ]
+        if reservation.status == "RETURNED"
+        else None,
         "created_at": reservation.created_at,
         "updated_at": reservation.updated_at,
     }
@@ -406,7 +412,9 @@ def release_stock_reservation(order_id: UUID, session: Session = Depends(get_ses
     response_model=StockReservationRead,
     dependencies=[Depends(require_internal_token)],
 )
-def return_stock(order_id: UUID, session: Session = Depends(get_session)):
+def return_stock(
+    order_id: UUID, payload: StockReturn | None = None, session: Session = Depends(get_session)
+):
     receipt = session.scalar(
         select(InventoryReservation)
         .where(InventoryReservation.order_id == order_id)
@@ -415,16 +423,32 @@ def return_stock(order_id: UUID, session: Session = Depends(get_session)):
     )
     if not receipt:
         raise HTTPException(404, "Không tìm thấy biên nhận kho.")
-    if receipt.status == "RETURNED":
-        return _reservation_response(session, receipt)
-    if receipt.status != "COMMITTED":
+    if receipt.status not in ("COMMITTED", "RETURNED"):
         raise HTTPException(409, "Chỉ nhập lại hàng đã chốt cho đơn đã thanh toán.")
-    for line in _reservation_items(session, order_id):
+    items = _reservation_items(session, order_id)
+    ordered = {line.product_id: line.quantity for line in items}
+    quantities = {line.product_id: line.quantity for line in payload.items} if payload else ordered
+    if (payload and len(quantities) != len(payload.items)) or any(
+        quantity > ordered.get(product_id, 0) for product_id, quantity in quantities.items()
+    ):
+        raise HTTPException(409, "Số lượng nhập lại không khớp với hàng trong đơn.")
+    if receipt.status == "RETURNED":
+        recorded = {
+            line.product_id: line.restocked_quantity for line in items if line.restocked_quantity
+        }
+        if recorded != quantities:
+            raise HTTPException(409, "Đơn đã nhập lại kho với số lượng khác.")
+        return _reservation_response(session, receipt)
+    for line in items:
+        quantity = quantities.get(line.product_id, 0)
+        line.restocked_quantity = quantity
+        if not quantity:
+            continue
         updated = session.execute(
             update(Product)
-            .where(Product.id == line.product_id, Product.stock <= 2147483647 - line.quantity)
+            .where(Product.id == line.product_id, Product.stock <= 2147483647 - quantity)
             .values(
-                stock=Product.stock + line.quantity,
+                stock=Product.stock + quantity,
                 stock_version=Product.stock_version + 1,
                 updated_at=func.now(),
             )

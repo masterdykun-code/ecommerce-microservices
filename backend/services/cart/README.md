@@ -14,4 +14,4 @@ Giá trong giỏ chỉ để hiển thị; Order luôn đọc lại giá/tồn k
 
 Giỏ hàng không giữ chỗ tồn kho. Việc giữ hàng bắt đầu khi tạo đơn. API nội bộ cần token riêng.
 
-Kiểm thử: `python -m pytest backend/services/cart/tests -q` từ thư mục gốc. Xem [luồng mua hàng](../../../docs/architecture.md).
+Kiểm thử: `python -m pytest backend/services/cart/tests -q` từ thư mục gốc. Xem [luồng đặt hàng](../order/README.md).

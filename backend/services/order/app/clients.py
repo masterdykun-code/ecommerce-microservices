@@ -301,11 +301,12 @@ class CommerceClient:
                 raise DependencyError(502, "Unexpected payment redirect")
         return result
 
-    def return_stock(self, order):
+    def return_stock(self, order, items):
         response = self._request(
             "POST",
             f"{self.product_url}/internal/stock/reservations/{order.id}/return",
             headers=self._internal_headers(),
+            json={"items": items},
         )
         result = self._parse(response, ReservationSnapshot)
         self._check_reservation(
@@ -314,6 +315,10 @@ class CommerceClient:
             [{"product_id": i.product_id, "quantity": i.quantity} for i in order.items],
             "RETURNED",
         )
+        if result.restocked_items is None or sorted(
+            (line.product_id, line.quantity) for line in result.restocked_items
+        ) != sorted((line["product_id"], line["quantity"]) for line in items):
+            raise DependencyError(502, "Restocked quantities do not match the request")
         return result
 
     def require_vnpay_configuration(self):

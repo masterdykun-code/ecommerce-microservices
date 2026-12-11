@@ -149,6 +149,7 @@ class ReservationSnapshot(BaseModel):
     order_id: UUID
     status: Literal["RESERVED", "COMMITTED", "RELEASED", "RETURNED"]
     items: list[CartLine] = Field(min_length=1, max_length=1000)
+    restocked_items: list[CartLine] | None = None
 
 
 class PayRequest(BaseModel):

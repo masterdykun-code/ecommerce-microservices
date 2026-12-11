@@ -2,7 +2,7 @@
 
 Đồ án thương mại điện tử môn Điện toán đám mây. Giao diện React + Vite, backend FastAPI, PostgreSQL và Nginx; chạy bằng Docker Compose.
 
-Bản demo cloud: **https://mocdongian.duckdns.org**. Kết quả triển khai và các mục cần xác minh xem [tài liệu kiểm chứng](docs/implementation-verification.md#triển-khai-aws-và-minh-chứng-ngày-29112026).
+Địa chỉ bản demo trên AWS EC2 là **https://mocdongian.duckdns.org**.
 
 ## Chức năng
 
@@ -24,7 +24,7 @@ Cần Docker Desktop/Engine đang chạy và Python 3 để tạo cấu hình.
 python scripts/configure-secrets.py --init
 ```
 
-Điền SMTP, Google Client ID và VNPAY trong `.env` theo [hướng dẫn cấu hình](docs/manual-cloud-setup.md). Không đưa `.env` lên Git.
+Xem [.env.example](.env.example) khi điền SMTP, Google Client ID và VNPAY. Không đưa `.env` lên Git.
 
 ```powershell
 docker compose up -d --build --wait
@@ -50,7 +50,7 @@ Vite mặc định ở `http://localhost:5173`; backend vẫn chạy bằng Comp
 - Ngừng bán chỉ ẩn sản phẩm khỏi danh sách bán; lịch sử đơn vẫn còn.
 - Thanh toán thất bại: đặt lại thành đơn mới, kiểm tra lại giá và kho.
 - Hủy đơn đã trả tiền khi chưa gửi hàng; trả hàng trong **7 ngày sau khi giao**. Hiện chỉ hỗ trợ yêu cầu hoàn toàn bộ đơn.
-- Tiền hoàn được ghi trên yêu cầu hủy/trả, có người xác nhận, thời điểm và ghi chú; không sửa giao dịch thanh toán ban đầu.
+- Tiền hoàn và nhập lại kho được ghi nhận riêng. Với hàng khách trả, admin chọn số lượng còn bán được sau khi nhận và kiểm tra hàng.
 - Admin xem chi tiết giao dịch; thao tác đối soát thủ công cũ đã gỡ.
 - Email cũ có trạng thái `HELD` được giữ lại, không tự gửi. Worker gửi các sự kiện mới.
 
@@ -66,7 +66,6 @@ backend/testsupport/       Kiểm thử HTTP, PostgreSQL và SMTP giả
 gateway/                  Nginx và cấu hình phục vụ web
 deploy/                   HTTPS, giám sát và lịch tác vụ Linux
 scripts/                  Cấu hình, kiểm thử, phát hành và sao lưu
-docs/                     Kiến trúc, dữ liệu và hướng dẫn vận hành
 ```
 
 ## Kiểm thử
@@ -84,15 +83,8 @@ npm ci --prefix frontend
 
 Kiểm thử dùng database tạm, SMTP giả và thanh toán giả. Không dùng giao dịch hay email thật để chạy test. Trên Windows, test trình duyệt dùng Edge; trên Linux cần cài Chromium cho Playwright.
 
-## Tài liệu
+## Vận hành
 
-- [Kiến trúc và luồng mua hàng](docs/architecture.md)
-- [Bảng dữ liệu và quan hệ](docs/database.md)
-- [Tài khoản, đổi số và giỏ hàng](docs/account-and-cart.md)
-- [Các chỗ cần điền thủ công](docs/manual-cloud-setup.md)
-- [Triển khai Linux VM](docs/cloud-deployment.md)
-- [Giám sát](docs/monitoring.md) · [Sao lưu/thử lỗi](docs/cloud-experiments.md)
-- [Kết quả kiểm chứng](docs/implementation-verification.md)
-- [Rà soát source và việc còn lại](docs/project-review.md)
-
-Cách tự kiểm tra giao diện và đối chiếu SQL: [mua hàng, giao hàng và hoàn tiền](docs/commerce-operations.md).
+- [Backend](backend/README.md) mô tả trách nhiệm và database của từng service.
+- [Nginx](gateway/README.md) liệt kê các đường dẫn API và health check.
+- Xem cách cấu hình email, đăng nhập Google và thanh toán trong [Auth Service](backend/services/auth/README.md) và [Payment Service](backend/services/payment/README.md).

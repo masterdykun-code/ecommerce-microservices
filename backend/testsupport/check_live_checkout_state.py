@@ -11,7 +11,7 @@ SOURCES = {
     "order": """
 from app.models import Order, ReturnRequest
 orders=[{'id':str(o.id),'customer_id':str(o.customer_id),'status':o.status,'payment_id':str(o.payment_id) if o.payment_id else None,'payment_status':o.payment_status,'subtotal':str(o.subtotal_amount),'discount':str(o.discount_amount),'shipping_fee':str(o.shipping_fee),'total':str(o.total_amount),'currency':o.currency,'cleanup':o.cart_cleanup_status,'items':[{'product_id':i.product_id,'quantity':i.quantity,'price':str(i.unit_price)} for i in o.items]} for o in db.scalars(select(Order).where(Order.status.in_(['PAID','PAYMENT_FAILED','CANCELLED'])))]
-returns={str(r.order_id):{'customer_id':str(r.customer_id),'status':r.status,'amount':str(r.amount),'stock_returned':r.stock_returned,'refund_method':r.refund_method,'refund_confirmed_by':str(r.refund_confirmed_by) if r.refund_confirmed_by else None,'refunded_at':r.refunded_at.isoformat() if r.refunded_at else None} for r in db.scalars(select(ReturnRequest))}
+returns={str(r.order_id):{'customer_id':str(r.customer_id),'status':r.status,'amount':str(r.amount),'stock_returned':r.stock_returned,'restock_items':r.restock_items,'refund_method':r.refund_method,'refund_confirmed_by':str(r.refund_confirmed_by) if r.refund_confirmed_by else None,'refunded_at':r.refunded_at.isoformat() if r.refunded_at else None} for r in db.scalars(select(ReturnRequest))}
 rows={'orders':orders,'returns':returns}
 """,
     "payment": """
@@ -20,7 +20,7 @@ rows=[{'id':str(p.id),'order_id':str(p.order_id),'customer_id':str(p.customer_id
 """,
     "product": """
 from app.models import Product, InventoryReservation, InventoryReservationItem
-rows={'stocks':[p.stock for p in db.scalars(select(Product))],'reservations':{str(r.order_id):{'status':r.status,'items':[{'product_id':i.product_id,'quantity':i.quantity} for i in db.scalars(select(InventoryReservationItem).where(InventoryReservationItem.order_id==r.order_id))]} for r in db.scalars(select(InventoryReservation))}}
+rows={'stocks':[p.stock for p in db.scalars(select(Product))],'reservations':{str(r.order_id):{'status':r.status,'items':[{'product_id':i.product_id,'quantity':i.quantity,'restocked_quantity':i.restocked_quantity} for i in db.scalars(select(InventoryReservationItem).where(InventoryReservationItem.order_id==r.order_id))]} for r in db.scalars(select(InventoryReservation))}}
 """,
     "cart": """
 from app.models import CartCompletion, CartItem
@@ -148,14 +148,23 @@ def validate(data):
                 oid,
             )
         if receipt["status"] == "RETURNED":
+            # A lost response may leave Order's acknowledgement pending after Product commits.
+            requested = claim.get("restock_items") if claim else None
             require(
                 claim
-                and claim["stock_returned"]
+                and (claim["stock_returned"] or requested)
                 and claim["status"]
-                in ("RETURN_RECEIVED", "REFUND_PENDING", "REFUND_FAILED", "REFUNDED"),
+                in ("APPROVED", "RETURN_RECEIVED", "REFUND_PENDING", "REFUND_FAILED", "REFUNDED"),
                 "returned inventory has no matching return",
                 oid,
             )
+            actual = {
+                line["product_id"]: line.get("restocked_quantity", line["quantity"])
+                for line in receipt["items"]
+                if line.get("restocked_quantity", line["quantity"])
+            }
+            require(actual == (ordered if requested is None else quantities(requested)),
+                    "restocked inventory quantities differ", oid)
         else:
             require(
                 receipt["status"] == "COMMITTED" and not (claim and claim["stock_returned"]),
@@ -164,8 +173,8 @@ def validate(data):
             )
         if claim and claim["status"] == "REFUNDED":
             require(
-                claim["stock_returned"] and claim["refunded_at"],
-                "refund is missing stock or date",
+                claim["refunded_at"],
+                "refund date is missing",
                 oid,
             )
             require(

@@ -53,3 +53,22 @@ def test_return_cannot_release_an_unpaid_hold(client):
     assert client.post(f'/internal/stock/reservations/{oid}/return').status_code==409
     assert client.get(f"/products/{item['id']}").json()['stock']==4
     assert client.post('/internal/stock/consume',json={'product_id':item['id'],'quantity':1}).status_code==404
+
+
+def test_partial_return_records_only_saleable_quantity_and_rejects_changes(client):
+    first = product(client)
+    second = product(client)
+    order_id = uuid4()
+    items = [{"product_id": item["id"], "quantity": 2} for item in [first, second]]
+    path = f"/internal/stock/reservations/{order_id}"
+    assert client.post("/internal/stock/reservations", json={"order_id": str(order_id), "items": items}).status_code == 201
+    assert client.post(path + "/commit").status_code == 200
+    partial = [{"product_id": first["id"], "quantity": 1}]
+    for _ in range(2):
+        response = client.post(path + "/return", json={"items": partial})
+        assert response.status_code == 200
+        assert response.json()["items"] == items
+        assert response.json()["restocked_items"] == partial
+    assert client.post(path + "/return", json={"items": items}).status_code == 409
+    assert client.get(f"/products/{first['id']}").json()["stock"] == 4
+    assert client.get(f"/products/{second['id']}").json()["stock"] == 3

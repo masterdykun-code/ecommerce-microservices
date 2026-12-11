@@ -128,6 +128,12 @@ class StockReservationCreate(BaseModel):
     items: list[StockReservationItem] = Field(min_length=1)
 
 
+class StockReturn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[StockReservationItem] = Field(min_length=1, max_length=1000)
+
+
 class StockReservationItemRead(BaseModel):
     product_id: int
     quantity: int
@@ -137,6 +143,7 @@ class StockReservationRead(BaseModel):
     order_id: UUID
     status: Literal["RESERVED", "COMMITTED", "RELEASED", "RETURNED"]
     items: list[StockReservationItemRead]
+    restocked_items: list[StockReservationItemRead] | None = None
     created_at: datetime
     updated_at: datetime
 

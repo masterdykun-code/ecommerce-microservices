@@ -118,10 +118,12 @@ def return_backend(client, backend):
             receipt = backend.reservations.get(path.split("/")[-2])
             if not receipt:
                 return httpx.Response(404)
+            requested = json.loads(request.content)["items"]
             if receipt["status"] == "COMMITTED":
-                for line in receipt["items"]:
+                for line in requested:
                     backend.products[line["product_id"]]["stock"] += line["quantity"]
                 receipt["status"] = "RETURNED"
+                receipt["restocked_items"] = requested
             if state["mode"] == "lost_response":
                 state["mode"] = None
                 raise httpx.ReadTimeout(
@@ -159,7 +161,7 @@ def claim(client, headers, order, kind="CANCEL"):
     return response.json()
 
 
-def action(client, row, kind):
+def action(client, row, kind, **fields):
     response = client.post(
         "/orders/admin/returns/" + row["id"] + "/action",
         headers=ADMIN,
@@ -168,6 +170,7 @@ def action(client, row, kind):
             "expected_status": row["status"],
             "note": "Checked the order and returned goods.",
             **({"confirmed": True} if kind == "refund" else {}),
+            **fields,
         },
     )
     assert response.status_code == 200, response.text
@@ -182,7 +185,11 @@ def test_cancel_after_paid_restocks_and_refunds_once_without_erasing_payment(
     assert backend.products[1]["stock"] == 3
     approved = action(client, row, "approve")
     assert approved["status"] == "APPROVED" and not return_backend["payment_calls"]
-    done = action(client, approved, "refund")
+    refunded = action(client, approved, "refund", refund_reference="MANUAL-01")
+    assert refunded["status"] == "REFUNDED" and refunded["restock_status"] == "NOT_DECIDED"
+    assert refunded["refund_reference"] == "MANUAL-01"
+    assert return_backend["stock_calls"] == 0 and backend.products[1]["stock"] == 3
+    done = action(client, refunded, "restock")
     assert done["status"] == "REFUNDED" and done["stock_returned"]
     assert backend.products[1]["stock"] == 5 and not return_backend["payment_calls"]
     with session_factory() as db:
@@ -192,7 +199,7 @@ def test_cancel_after_paid_restocks_and_refunds_once_without_erasing_payment(
         recorded = db.get(ReturnRequest, UUID(row["id"]))
         assert recorded.refunded_at and recorded.refund_method == "MANUAL"
         assert recorded.refund_confirmed_by == ADMIN_ID and recorded.refund_id is None
-        assert db.query(AdminAudit).count() == 2
+        assert db.query(AdminAudit).count() == 3
     repeat = client.post(
         "/orders/admin/returns/" + done["id"] + "/action",
         headers=ADMIN,
@@ -206,27 +213,33 @@ def test_cancel_after_paid_restocks_and_refunds_once_without_erasing_payment(
 
 
 @pytest.mark.parametrize("mode", ["lost_response", "unavailable", "wrong_receipt"])
-def test_stock_failure_does_not_mark_manual_refund_complete(
-    mode, client, headers, backend, return_backend, session_factory
+def test_stock_failure_does_not_block_manual_refund(
+    mode, client, headers, backend, return_backend, session_factory, monkeypatch
 ):
+    monkeypatch.setenv("ORDER_EMAIL_ENABLED", "true")
     order = paid_order(client, headers)
     approved = action(client, claim(client, headers, order), "approve")
     return_backend["mode"] = mode
-    result = action(client, approved, "refund")
-    assert result["status"] == "REFUND_PENDING" and result["refund_method"] is None
+    result = action(client, approved, "restock")
+    assert result["status"] == "APPROVED" and result["restock_status"] == "PENDING"
     assert result["last_error"] == "RETURN_STOCK_UNAVAILABLE"
+    refunded = action(client, result, "refund")
+    assert refunded["status"] == "REFUNDED" and refunded["restock_status"] == "PENDING"
+    assert return_backend["stock_calls"] == 1
     with session_factory() as db:
         assert db.get(Order, UUID(order["id"])).status == "PAID"
-        assert db.get(ReturnRequest, UUID(result["id"])).refunded_at is None
-        assert db.query(NotificationOutbox).filter_by(kind="REFUND_SUCCEEDED").count() == 0
+        assert db.get(ReturnRequest, UUID(result["id"])).refunded_at is not None
+        assert db.query(NotificationOutbox).filter_by(kind="REFUND_SUCCEEDED").count() == 1
     return_backend["mode"] = None
-    resumed = action(client, result, "refund")
+    resumed = action(client, refunded, "restock")
     assert resumed["status"] == "REFUNDED" and resumed["refund_method"] == "MANUAL"
+    assert resumed["restock_status"] == "APPLIED" and resumed["last_error"] is None
     assert backend.products[1]["stock"] == 5 and not return_backend["payment_calls"]
 
 
-def test_return_requires_delivery_and_received_goods_before_refund(
-    client, headers, backend, return_backend, session_factory
+@pytest.mark.parametrize("saleable", [0, 1])
+def test_return_requires_receipt_and_only_restocks_saleable_goods(
+    saleable, client, headers, backend, return_backend, session_factory
 ):
     order = paid_order(client, headers)
     response = client.post(
@@ -252,9 +265,25 @@ def test_return_requires_delivery_and_received_goods_before_refund(
         },
     )
     assert invalid.status_code == 409 and not return_backend["payment_calls"]
+    early_stock = client.post(
+        "/orders/admin/returns/" + row["id"] + "/action",
+        headers=ADMIN,
+        json={"action": "restock", "expected_status": "APPROVED", "note": "No goods received yet", "restock_items": []},
+    )
+    assert early_stock.status_code == 409 and return_backend["stock_calls"] == 0
     received = action(client, approved, "received")
-    done = action(client, received, "refund")
-    assert done["status"] == "REFUNDED" and backend.products[1]["stock"] == 5
+    invalid_quantity = client.post(
+        "/orders/admin/returns/" + row["id"] + "/action",
+        headers=ADMIN,
+        json={"action": "restock", "expected_status": "RETURN_RECEIVED", "note": "More than ordered", "restock_items": [{"product_id": 1, "quantity": 3}]},
+    )
+    assert invalid_quantity.status_code == 422 and return_backend["stock_calls"] == 0
+    refunded = action(client, received, "refund")
+    assert refunded["status"] == "REFUNDED" and backend.products[1]["stock"] == 3
+    items = [{"product_id": 1, "quantity": saleable}] if saleable else []
+    done = action(client, refunded, "restock", restock_items=items)
+    assert done["restock_status"] == ("APPLIED" if saleable else "SKIPPED")
+    assert backend.products[1]["stock"] == 3 + saleable
 
 
 def test_return_ownership_and_shipping_cannot_bypass_pending_cancellation(

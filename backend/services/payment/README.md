@@ -27,11 +27,11 @@ VNPAY_HASH_SECRET=KHOA_KY_DUOC_CAP
 VNPAY_RETURN_URL=http://localhost:8080/thanh-toan/ket-qua
 ```
 
-Đăng ký IPN merchant là URL HTTPS công khai kết thúc `/payments/vnpay/ipn`. Thử local có thể dùng ngrok trỏ cổng 8080; triển khai VM dùng domain thực tế. Không đưa khóa ký vào React/Git/chat. Địa chỉ return và IPN phải đúng môi trường đang chạy.
+Đăng ký IPN merchant là URL HTTPS công khai kết thúc `/payments/vnpay/ipn`. Khi thử ở local, dùng ngrok trỏ vào cổng 8080 với [cấu hình giới hạn đường dẫn VNPAY](../../../ngrok-vnpay.yml). Trên VM, dùng tên miền của bản triển khai. Không đưa khóa ký vào React/Git/chat. Địa chỉ return và IPN phải đúng môi trường đang chạy.
 
 `VNPAY_QUERY_IP_ADDR` chỉ điền IP máy chủ nếu merchant yêu cầu. Không dùng IP của trình duyệt để đại diện máy chủ gọi API. Sau khi sửa `.env`, tạo lại Payment, Order và worker bằng Compose.
 
-Không cần quyền Refund để dùng luồng ghi nhận hoàn thủ công hiện tại. QueryDr của merchant từng trả lỗi 99; HTTP 200 kèm lỗi này không xác nhận giao dịch. Xem [việc cần làm thủ công](../../../docs/manual-cloud-setup.md).
+Không cần quyền Refund để dùng luồng ghi nhận hoàn thủ công hiện tại. QueryDr của merchant từng trả lỗi 99; HTTP 200 kèm lỗi này không xác nhận giao dịch.
 
 Tham số và chữ ký tham chiếu [tài liệu chính thức VNPAY](https://sandbox.vnpayment.vn/apis/docs/truy-van-hoan-tien/querydr%26refund.html). Kiểm thử: `python -m pytest backend/services/payment/tests -q` từ thư mục gốc.
 

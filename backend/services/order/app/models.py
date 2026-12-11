@@ -345,6 +345,8 @@ class ReturnRequest(Base):
     refunded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     refund_method: Mapped[str | None] = mapped_column(String(20), nullable=True)
     refund_confirmed_by: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    refund_reference: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    restock_items: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     stock_returned: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )

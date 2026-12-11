@@ -1,0 +1,7 @@
+on_http_request:
+  - expressions:
+      - "req.method != 'GET' || (req.url.path != '/payments/vnpay/ipn' && req.url.path != '/health/payment')"
+    actions:
+      - type: deny
+        config:
+          status_code: 404

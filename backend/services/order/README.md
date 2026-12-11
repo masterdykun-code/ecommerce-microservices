@@ -33,7 +33,7 @@ Khách có thể yêu cầu hủy đơn đã trả tiền nhưng chưa gửi; tr
 
 Catalog nhập lại kho một lần. Cửa hàng xử lý hoàn tiền bên ngoài, sau đó admin chọn **Ghi nhận đã hoàn tiền**, nhập ghi chú và xác nhận số tiền. API cần `action=refund`, `confirmed=true` và trạng thái đang xem; không gọi VNPAY hoặc Payment. Đơn mock cũ cũng dùng được quy trình này.
 
-Yêu cầu lưu `refund_method=MANUAL`, `refund_confirmed_by`, `refunded_at` và lịch sử thao tác. Đơn thu ban đầu vẫn `PAID`. Nếu nhập kho chưa thành công, yêu cầu tiếp tục `REFUND_PENDING`, chưa tính tiền hoàn vào báo cáo. Gọi lặp không nhập kho/gửi email thêm.
+Thao tác `refund` lưu xác nhận hoàn thủ công và mã tham chiếu nếu có. Thao tác `restock` xử lý kho riêng. Đơn hủy trước khi gửi nhập lại toàn bộ sau khi admin kiểm tra. Đơn trả sau khi giao cần xác nhận nhận hàng và chọn số lượng còn bán được, hoặc lưu không nhập lại. Nếu Product không phản hồi, admin thử lại bằng số lượng đã lưu. Khoản hoàn đã xác nhận vẫn được tính trong báo cáo.
 
 Yêu cầu VNPAY cũ đang chờ giữ nguyên cho tới khi admin chủ động xác nhận thủ công. `refund_id` cũ được giữ để đọc lịch sử; không dùng nó để truy vấn provider. Đã gỡ action `refresh` và các API tạo/truy vấn hoàn tiền của Payment.
 

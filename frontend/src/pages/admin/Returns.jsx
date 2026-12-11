@@ -11,13 +11,29 @@ const labels = {
   reject: 'Từ chối',
   received: 'Đã nhận lại hàng',
   refund: 'Ghi nhận đã hoàn tiền',
+  restock: 'Lưu xử lý kho',
 };
+const stockLabels = {
+  NOT_DECIDED: 'Chưa xử lý kho',
+  PENDING: 'Chờ nhập kho',
+  APPLIED: 'Đã nhập lại kho',
+  SKIPPED: 'Không nhập lại kho bán',
+};
+function stockStatus(row) {
+  return row.restock_status || (row.stock_returned ? 'APPLIED' : 'NOT_DECIDED');
+}
 function actions(row) {
   if (row.status === 'REQUESTED') return ['approve', 'reject'];
-  if (row.status === 'APPROVED') return [row.kind === 'RETURN' ? 'received' : 'refund'];
-  if (row.status === 'RETURN_RECEIVED') return ['refund'];
-  if (['REFUND_PENDING', 'REFUND_FAILED'].includes(row.status)) return ['refund'];
-  return [];
+  if (row.status === 'APPROVED' && row.kind === 'RETURN') return ['received'];
+  if (
+    !['APPROVED', 'RETURN_RECEIVED', 'REFUND_PENDING', 'REFUND_FAILED', 'REFUNDED'].includes(
+      row.status,
+    )
+  )
+    return [];
+  const available = row.status === 'REFUNDED' ? [] : ['refund'];
+  if (['NOT_DECIDED', 'PENDING'].includes(stockStatus(row))) available.unshift('restock');
+  return available;
 }
 export default function Returns() {
   const { session } = useStore();
@@ -29,6 +45,8 @@ export default function Returns() {
   const [selected, setSelected] = useState(null),
     [note, setNote] = useState(''),
     [accepted, setAccepted] = useState(false),
+    [reference, setReference] = useState(''),
+    [quantities, setQuantities] = useState({}),
     [busy, setBusy] = useState(false),
     [actionError, setActionError] = useState('');
   const sequence = useRef(0),
@@ -47,7 +65,7 @@ export default function Returns() {
         setRows(data);
         setOffset(start);
         setSelected((current) =>
-          current ? data.find((row) => row.id === current.id) || null : null,
+          current ? data.find((row) => row.id === current.id) || current : null,
         );
       }
     } catch (failure) {
@@ -68,9 +86,18 @@ export default function Returns() {
     setSelected(row);
     setNote('');
     setAccepted(false);
+    setReference('');
+    setQuantities({});
     setActionError('');
   }
-  async function handle(action) {
+  const available = selected ? actions(selected) : [];
+  const selectStock =
+    selected?.kind === 'RETURN' &&
+    stockStatus(selected) === 'NOT_DECIDED' &&
+    available.includes('restock');
+  const orderItems = selected?.order?.items || [];
+
+  async function handle(action, skipStock = false) {
     if (inFlight.current) return;
     if (note.trim().length < 5) {
       setActionError('Nhập ghi chú xử lý ít nhất 5 ký tự.');
@@ -79,6 +106,27 @@ export default function Returns() {
     if (action === 'refund' && !accepted) {
       setActionError('Cần xác nhận cửa hàng đã xử lý hoàn tiền.');
       return;
+    }
+    let restockItems = skipStock ? [] : undefined;
+    if (action === 'restock' && selectStock) {
+      if (
+        !orderItems.length ||
+        orderItems.some((item) => {
+          const value = quantities[item.product_id];
+          return !/^\d+$/.test(value ?? '') || Number(value) > item.quantity;
+        })
+      ) {
+        setActionError(
+          'Nhập số lượng còn bán được cho từng món. Nhập 0 nếu không đưa món đó về kho bán.',
+        );
+        return;
+      }
+      restockItems = orderItems
+        .map((item) => ({
+          product_id: item.product_id,
+          quantity: Number(quantities[item.product_id]),
+        }))
+        .filter((item) => item.quantity > 0);
     }
     inFlight.current = true;
     setBusy(true);
@@ -91,12 +139,17 @@ export default function Returns() {
           action,
           expected_status: selected.status,
           note: note.trim(),
-          ...(action === 'refund' ? { confirmed: accepted } : {}),
+          ...(action === 'refund'
+            ? { confirmed: accepted, refund_reference: reference.trim() || null }
+            : {}),
+          ...(restockItems !== undefined ? { restock_items: restockItems } : {}),
         },
       });
       setSelected(result);
       setAccepted(false);
       setNote('');
+      if (action === 'refund') setReference('');
+      if (action === 'restock') setQuantities({});
       await load();
     } catch (failure) {
       setActionError(errorText(failure));
@@ -156,9 +209,14 @@ export default function Returns() {
                   <strong>#{row.order_id.slice(0, 8).toUpperCase()}</strong>
                   <small>{date(row.created_at)}</small>
                 </td>
-                <td>{row.kind === 'CANCEL' ? 'Hủy trước khi giao' : 'Trả hàng'}</td>
+                <td>{row.kind === 'CANCEL' ? 'Hủy trước khi gửi' : 'Trả hàng'}</td>
                 <td>{money(row.amount)}</td>
-                <td>{returnLabels[row.status]}</td>
+                <td>
+                  {returnLabels[row.status]}
+                  {stockStatus(row) !== 'NOT_DECIDED' && (
+                    <small>{stockLabels[stockStatus(row)]}</small>
+                  )}
+                </td>
                 <td>
                   <button className="text-link" onClick={() => open(row)}>
                     Xử lý
@@ -209,7 +267,21 @@ export default function Returns() {
               <dt>Giao hàng</dt>
               <dd>{FULFILLMENT_STATES[selected.order.fulfillment_status]}</dd>
               <dt>Nhập lại kho</dt>
-              <dd>{selected.stock_returned ? 'Đã nhập lại' : 'Chưa nhập lại'}</dd>
+              <dd>{stockLabels[stockStatus(selected)]}</dd>
+              {!!selected.restock_items?.length && (
+                <>
+                  <dt>Số lượng nhập lại</dt>
+                  <dd>
+                    {selected.restock_items.map((line) => (
+                      <div key={line.product_id}>
+                        {orderItems.find((item) => item.product_id === line.product_id)
+                          ?.product_name || `Sản phẩm #${line.product_id}`}{' '}
+                        × {line.quantity}
+                      </div>
+                    ))}
+                  </dd>
+                </>
+              )}
               <dt>Thanh toán ban đầu</dt>
               <dd>
                 {selected.order.payment_provider === 'mock' ? 'Mock thử nghiệm' : 'VNPAY Sandbox'}
@@ -226,6 +298,12 @@ export default function Returns() {
                 <>
                   <dt>Ngày ghi nhận</dt>
                   <dd>{date(selected.refunded_at)}</dd>
+                </>
+              )}
+              {selected.refund_reference && (
+                <>
+                  <dt>Mã tham chiếu hoàn tiền</dt>
+                  <dd>{selected.refund_reference}</dd>
                 </>
               )}
             </dl>
@@ -247,20 +325,49 @@ export default function Returns() {
               Đã lưu xác nhận hoàn tiền. Giao dịch thanh toán ban đầu vẫn được giữ trong lịch sử.
             </p>
           )}
-          {actions(selected).length > 0 && (
+          {available.length > 0 && (
             <div className="form-stack">
-              {actions(selected).includes('refund') && (
+              {available.includes('refund') && (
                 <p className="muted">
                   Thao tác này lưu xác nhận của quản trị; hệ thống không tự chuyển tiền. Hãy ghi rõ
-                  cách hoàn tiền và thông tin tham chiếu nếu có.
+                  cách hoàn tiền nếu cần.
                 </p>
               )}
-              {selected.last_error === 'RETURN_STOCK_UNAVAILABLE' && (
+              {stockStatus(selected) === 'PENDING' && (
                 <p className="form-error" role="alert">
-                  Chưa cập nhật được nhập kho. Hãy thử ghi nhận lại khi dịch vụ hoạt động; hàng sẽ
-                  không được nhập lặp.
+                  Kho đang chờ cập nhật. Bạn có thể thử lại với số lượng đã lưu.
                 </p>
               )}
+              {selectStock && (
+                <div className="form-stack">
+                  <p className="muted">
+                    Kiểm tra hàng đã nhận. Nhập số lượng còn bán được, dùng 0 cho món không nhập
+                    lại.
+                  </p>
+                  {orderItems.map((item) => (
+                    <label key={item.product_id}>
+                      {item.product_name} (tối đa {item.quantity})
+                      <input
+                        type="number"
+                        min="0"
+                        max={item.quantity}
+                        step="1"
+                        value={quantities[item.product_id] ?? ''}
+                        onChange={(event) =>
+                          setQuantities({ ...quantities, [item.product_id]: event.target.value })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+              {selected.kind === 'CANCEL' &&
+                stockStatus(selected) === 'NOT_DECIDED' &&
+                available.includes('restock') && (
+                  <p className="muted">
+                    Chỉ chọn nhập kho sau khi kiểm tra hàng chưa gửi và đã sẵn sàng bán lại.
+                  </p>
+                )}
               <label>
                 Ghi chú xử lý
                 <textarea
@@ -272,15 +379,25 @@ export default function Returns() {
                   onChange={(event) => setNote(event.target.value)}
                 />
               </label>
-              {actions(selected).includes('refund') && (
-                <label className="admin-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={accepted}
-                    onChange={(event) => setAccepted(event.target.checked)}
-                  />
-                  Tôi xác nhận cửa hàng đã xử lý hoàn toàn bộ {money(selected.amount)} cho khách.
-                </label>
+              {available.includes('refund') && (
+                <>
+                  <label>
+                    Mã tham chiếu hoàn tiền (nếu có)
+                    <input
+                      maxLength={120}
+                      value={reference}
+                      onChange={(event) => setReference(event.target.value)}
+                    />
+                  </label>
+                  <label className="admin-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={accepted}
+                      onChange={(event) => setAccepted(event.target.checked)}
+                    />
+                    Tôi xác nhận cửa hàng đã xử lý hoàn toàn bộ {money(selected.amount)} cho khách.
+                  </label>
+                </>
               )}
               {actionError && (
                 <p className="form-error" role="alert">
@@ -288,14 +405,25 @@ export default function Returns() {
                 </p>
               )}
               <div className="dialog-actions">
-                {actions(selected).map((action) => (
+                {selected.kind === 'CANCEL' &&
+                  stockStatus(selected) === 'NOT_DECIDED' &&
+                  available.includes('restock') && (
+                    <Button variant="outline" busy={busy} onClick={() => handle('restock', true)}>
+                      Không nhập lại
+                    </Button>
+                  )}
+                {available.map((action) => (
                   <Button
                     key={action}
                     variant={action === 'reject' ? 'outline' : 'primary'}
                     busy={busy}
                     onClick={() => handle(action)}
                   >
-                    {labels[action]}
+                    {action === 'restock' && stockStatus(selected) === 'PENDING'
+                      ? 'Thử nhập kho lại'
+                      : action === 'restock' && selected.kind === 'CANCEL'
+                        ? 'Nhập lại hàng chưa gửi'
+                        : labels[action]}
                   </Button>
                 ))}
               </div>

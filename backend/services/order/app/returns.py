@@ -25,9 +25,16 @@ class ReturnCreate(BaseModel):
     reason: str = Field(min_length=10, max_length=500)
 
 
+class RestockLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    product_id: int = Field(gt=0, strict=True)
+    quantity: int = Field(gt=0, strict=True)
+
+
 class ReturnAction(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    action: Literal["approve", "reject", "received", "refund"]
+    action: Literal["approve", "reject", "received", "refund", "restock"]
     expected_status: Literal[
         "REQUESTED",
         "APPROVED",
@@ -39,6 +46,8 @@ class ReturnAction(BaseModel):
     ]
     note: str = Field(min_length=5, max_length=500)
     confirmed: bool = Field(default=False, strict=True)
+    refund_reference: str | None = Field(default=None, min_length=1, max_length=120)
+    restock_items: list[RestockLine] | None = Field(default=None, max_length=1000)
 
 
 def utc(value):
@@ -46,7 +55,7 @@ def utc(value):
 
 
 def present(row):
-    return {
+    result = {
         key: getattr(row, key)
         for key in (
             "id",
@@ -65,8 +74,19 @@ def present(row):
             "refunded_at",
             "refund_method",
             "refund_confirmed_by",
+            "refund_reference",
+            "restock_items",
         )
     }
+    if row.stock_returned:
+        result["restock_status"] = "APPLIED"
+    elif row.restock_items == []:
+        result["restock_status"] = "SKIPPED"
+    elif row.restock_items is not None:
+        result["restock_status"] = "PENDING"
+    else:
+        result["restock_status"] = "NOT_DECIDED"
+    return result
 
 
 @router.get("/orders/return-policy")
@@ -186,6 +206,58 @@ def lock_return(db, order_id, claim_id):
     return order, claim
 
 
+def restock_return(db, client, order, claim, selected_lines):
+    if claim.kind == "CANCEL" and order.fulfillment_status not in ("UNFULFILLED", "PACKING"):
+        raise HTTPException(409, "Chỉ nhập lại theo luồng hủy khi hàng chưa được gửi.")
+    allowed = ("REFUND_PENDING", "REFUND_FAILED", "REFUNDED")
+    ready = "APPROVED" if claim.kind == "CANCEL" else "RETURN_RECEIVED"
+    if claim.status not in (*allowed, ready):
+        raise HTTPException(409, "Cần duyệt hủy hoặc xác nhận đã nhận lại hàng trước.")
+    if claim.stock_returned or claim.restock_items == []:
+        raise HTTPException(409, "Đã ghi nhận cách xử lý kho. Hãy tải lại.")
+
+    ordered = {}
+    for line in order.items:
+        ordered[line.product_id] = ordered.get(line.product_id, 0) + line.quantity
+    if selected_lines is not None:
+        selected = {line.product_id: line.quantity for line in selected_lines}
+        if len(selected) != len(selected_lines) or any(
+            qty > ordered.get(pid, 0) for pid, qty in selected.items()
+        ):
+            raise HTTPException(422, "Số lượng nhập lại phải nằm trong số lượng đã đặt.")
+        decision = [{"product_id": pid, "quantity": qty} for pid, qty in sorted(selected.items())]
+        if claim.restock_items is not None and decision != claim.restock_items:
+            raise HTTPException(409, "Hãy thử lại đúng số lượng đã ghi nhận lần trước.")
+        if claim.kind == "CANCEL" and decision:
+            raise HTTPException(422, "Đơn hủy áp dụng toàn bộ số lượng chưa gửi.")
+    elif claim.restock_items is not None:
+        decision = claim.restock_items
+    elif claim.kind == "CANCEL" and ordered:
+        decision = [{"product_id": pid, "quantity": qty} for pid, qty in sorted(ordered.items())]
+    else:
+        raise HTTPException(422, "Hãy ghi số lượng còn bán được hoặc chọn không nhập lại.")
+
+    claim.restock_items = decision
+    if not decision:
+        claim.last_error = None
+        return order, claim, "RETURN_RESTOCK_SKIPPED"
+
+    # Persist the decision so a crash or lost response cannot switch quantities on retry.
+    order_id, claim_id = order.id, claim.id
+    db.commit()
+    order, claim = lock_return(db, order_id, claim_id)
+    if not claim.stock_returned:
+        try:
+            client.return_stock(order, decision)
+        except DependencyError:
+            claim.last_error = "RETURN_STOCK_UNAVAILABLE"
+            return order, claim, "RETURN_RESTOCK_PENDING"
+        claim.stock_returned = True
+        claim.last_error = None
+        return order, claim, "RETURN_RESTOCKED"
+    return order, claim, None
+
+
 @router.post("/orders/admin/returns/{return_id}/action")
 def handle_return(
     return_id: UUID,
@@ -224,6 +296,10 @@ def handle_return(
         if claim.kind != "RETURN" or claim.status != "APPROVED":
             raise HTTPException(409, "Cần duyệt trả hàng trước khi xác nhận đã nhận lại.")
         claim.status = "RETURN_RECEIVED"
+    elif payload.action == "restock":
+        order, claim, audit_action = restock_return(db, client, order, claim, payload.restock_items)
+        if audit_action is None:
+            return {**present(claim), "order": OrderRead.model_validate(order)}
     else:
         ready = (
             claim.status in ("REFUND_PENDING", "REFUND_FAILED")
@@ -234,30 +310,24 @@ def handle_return(
             raise HTTPException(409, "Chưa đủ điều kiện ghi nhận hoàn tiền.")
         if not payload.confirmed:
             raise HTTPException(422, "Cần xác nhận cửa hàng đã xử lý hoàn tiền bên ngoài hệ thống.")
-        # Catalog keeps an idempotent return receipt. A lost response can be retried safely.
-        if not claim.stock_returned:
-            try:
-                client.return_stock(order)
-                claim.stock_returned = True
-            except DependencyError:
-                claim.status, claim.last_error = "REFUND_PENDING", "RETURN_STOCK_UNAVAILABLE"
-        if claim.stock_returned:
-            claim.status = "REFUNDED"
-            claim.refund_method = "MANUAL"
-            claim.refund_confirmed_by = actor.user_id
-            claim.refunded_at = datetime.now(timezone.utc)
+        claim.status = "REFUNDED"
+        claim.refund_method = "MANUAL"
+        claim.refund_confirmed_by = actor.user_id
+        claim.refunded_at = datetime.now(timezone.utc)
+        claim.refund_reference = payload.refund_reference
+        if claim.last_error != "RETURN_STOCK_UNAVAILABLE":
             claim.last_error = None
-            enqueue(db, order, "REFUND_SUCCEEDED")
-            audit_action = "RETURN_MANUAL_REFUND"
-        else:
-            audit_action = "RETURN_MANUAL_REFUND_PENDING"
+        enqueue(db, order, "REFUND_SUCCEEDED")
+        audit_action = "RETURN_MANUAL_REFUND"
     claim.admin_note = payload.note
     db.add(
         AdminAudit(
             actor_id=actor.user_id,
             action=audit_action,
             target_id=str(claim.id),
-            changed_fields=["status"],
+            changed_fields=(
+                ["restock_items", "stock_returned"] if payload.action == "restock" else ["status"]
+            ),
             note=payload.note[:300],
         )
     )

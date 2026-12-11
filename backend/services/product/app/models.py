@@ -102,6 +102,10 @@ class InventoryReservationItem(Base):
     __tablename__ = "inventory_reservation_items"
     __table_args__ = (
         CheckConstraint("quantity > 0", name="ck_inventory_reservation_items_quantity_positive"),
+        CheckConstraint(
+            "restocked_quantity >= 0 AND restocked_quantity <= quantity",
+            name="ck_inventory_item_restocked_quantity",
+        ),
     )
 
     order_id: Mapped[UUID] = mapped_column(
@@ -111,6 +115,7 @@ class InventoryReservationItem(Base):
     )
     product_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    restocked_quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class StockAdjustment(Base):

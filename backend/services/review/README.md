@@ -16,4 +16,4 @@ Viết mới cần bằng chứng mua hàng từ Order: thanh toán đúng, đơ
 
 Order không phản hồi thì từ chối tạm thời; không tự coi khách đã mua. Quan hệ sản phẩm/khách/đơn là mã tham chiếu giữa service, không có khóa ngoại xuyên database.
 
-Kiểm thử: `python -m pytest backend/services/review/tests -q` từ thư mục gốc. Xem [quan hệ dữ liệu](../../../docs/database.md).
+Kiểm thử: `python -m pytest backend/services/review/tests -q` từ thư mục gốc.

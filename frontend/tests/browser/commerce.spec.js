@@ -69,6 +69,14 @@ test('customer cancellation and admin refund keep paid history and return stock 
     await dialog.getByRole('checkbox').check();
     await dialog.getByRole('button', { name: 'Ghi nhận đã hoàn tiền', exact: true }).click();
     await expect(dialog.getByText('Đã ghi nhận hoàn tiền', { exact: true })).toBeVisible();
+    expect((await (await page.request.get('/products/' + before.id)).json()).stock).toBe(
+      before.stock - 1,
+    );
+    await dialog
+      .getByLabel('Ghi chú xử lý', { exact: true })
+      .fill('Đã kiểm tra hàng còn bán được.');
+    await dialog.getByRole('button', { name: 'Nhập lại hàng chưa gửi', exact: true }).click();
+    await expect(dialog.getByText('Đã nhập lại kho', { exact: true })).toBeVisible();
     await admin.screenshot({ path: '../.tools/returns-desktop.png', fullPage: true });
     await admin.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => admin.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -150,6 +158,21 @@ test('reviews wait for delivery and returns wait for physical receipt of goods',
       await admin.request.get('/orders/admin/returns', { headers: adminHeaders })
     ).json();
     expect(claims.find((claim) => claim.order_id === order.id).status).toBe('APPROVED');
+    const productUrl = '/products/' + order.items[0].product_id;
+    const heldStock = (await (await page.request.get(productUrl)).json()).stock;
+    await dialog.getByLabel('Ghi chú xử lý').fill('Cửa hàng đã nhận lại kiện hàng.');
+    await dialog.getByRole('button', { name: 'Đã nhận lại hàng', exact: true }).click();
+    await dialog.getByRole('spinbutton').fill('0');
+    await dialog.getByLabel('Ghi chú xử lý').fill('Hàng bị hỏng, không thể bán lại.');
+    await dialog.getByRole('button', { name: 'Lưu xử lý kho', exact: true }).click();
+    await expect(dialog.getByText('Không nhập lại kho bán', { exact: true })).toBeVisible();
+    await dialog.getByLabel('Ghi chú xử lý').fill('Đã hoàn khoản thanh toán thử.');
+    await dialog.getByLabel('Mã tham chiếu hoàn tiền (nếu có)').fill('DEMO-RETURN');
+    await dialog.getByRole('checkbox').check();
+    await dialog.getByRole('button', { name: 'Ghi nhận đã hoàn tiền', exact: true }).click();
+    await expect(dialog.getByText('Đã ghi nhận hoàn tiền', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('DEMO-RETURN', { exact: true })).toBeVisible();
+    expect((await (await page.request.get(productUrl)).json()).stock).toBe(heldStock);
   } finally {
     await admin.close();
   }

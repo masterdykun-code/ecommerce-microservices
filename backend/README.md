@@ -38,10 +38,10 @@ python scripts/auth-cleanup.py --apply --keep-days 1
 
 Lệnh đầu chỉ xem số dòng đủ điều kiện dọn. Chỉ dọn phiên/mã đã hết hạn quá thời gian giữ; không xóa tài khoản, đơn, giao dịch hoặc audit.
 
-Xem [schema và quan hệ](../docs/database.md), [kiến trúc](../docs/architecture.md) và README trong từng service.
+Xem luồng mua hàng và cập nhật trạng thái trong [Order Service](services/order/README.md) và [Payment Service](services/payment/README.md).
 
 Mã Python trong `services/*/app` được định dạng bằng Ruff (có trong requirements-dev). Kiểm tra import thừa/tên chưa định nghĩa và định dạng trước khi thêm chức năng mới; không sửa migration đã phát hành để đổi lịch sử database.
 
-Ch?y `python scripts/format-backend.py` ?? ki?m tra, th?m `--write` ?? ??nh d?ng v? b? import th?a. CI ki?m tra l?i c?ng quy t?c.
+Chạy `python scripts/format-backend.py` để kiểm tra. Thêm `--write` để định dạng và bỏ import thừa.
 
 Đối chiếu dữ liệu đang có: `python backend/testsupport/check_live_checkout_state.py`. Lệnh đọc Order/Payment/Catalog/Cart, tính cả phí ship và hoàn tiền thủ công; không tạo giao dịch. Chạy lúc không có checkout/hoàn đang xử lý để tránh đọc hai thời điểm khác nhau giữa service.

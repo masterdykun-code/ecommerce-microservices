@@ -13,11 +13,16 @@ Quản lý tài khoản, đăng nhập bằng mật khẩu/Google, xác thực e
 | `GET /auth/google/config`, `POST /auth/google` | Đăng nhập Google |
 | `POST /auth/logout`, `/auth/logout-all` | Thu hồi phiên đăng nhập |
 | `POST /auth/phone/change/request-code`, `/auth/phone/change/confirm` | Xác nhận đổi số qua email |
+| `GET /auth/admin/customers` | Tìm khách theo tên, email hoặc số điện thoại |
+| `PATCH /auth/admin/customers/{id}/status` | Khóa hoặc mở khóa tài khoản khách với lý do |
+| `GET /auth/admin/audit` | Xem nhật ký khóa và mở khóa |
 | `GET /health` | Kiểm tra dịch vụ và database |
 
 Số điện thoại là duy nhất sau chuẩn hóa. Nhập lần đầu không cần mã; đổi số phải xác nhận qua email tài khoản. Không thể xóa số đã lưu. Không còn gửi OTP SMS.
 
 Mã email hết hạn sau 10 phút; server giới hạn gửi lại và số lần nhập sai. Gửi SMTP lỗi trả 503; mã chưa gửi được không dùng để xác thực. Mật khẩu SMTP chỉ đặt trong `.env`, không đưa vào Git.
+
+Trong trang quản trị, mục **Khách hàng** cho phép tìm tài khoản và mở danh sách đơn theo mã khách. Khi khóa tài khoản, Auth thu hồi các phiên đang có và ghi lại người thực hiện cùng lý do. Mở khóa cho phép khách đăng nhập lại bằng phiên mới. Admin vẫn có thể xử lý các đơn của khách đã bị khóa.
 
 ## Vận hành
 

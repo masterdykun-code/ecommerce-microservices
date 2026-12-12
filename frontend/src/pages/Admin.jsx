@@ -6,6 +6,7 @@ import {
   Package,
   TicketPercent,
   CreditCard,
+  Users,
 } from 'lucide-react';
 import { useStore } from '../Store';
 import { Button, EmptyState } from '../components/UI';
@@ -17,12 +18,14 @@ import AdminOrders from './admin/Orders';
 import Audit from './admin/Audit';
 import Payments from './admin/Payments';
 import Returns from './admin/Returns';
+import Customers from './admin/Customers';
 import '../admin.css';
 
 const tabs = [
   ['overview', 'Tổng quan', BarChart3],
   ['products', 'Sản phẩm', Package],
   ['orders', 'Đơn hàng', Package],
+  ['customers', 'Khách hàng', Users],
   ['returns', 'Đổi trả', Package],
   ['payments', 'Thanh toán', CreditCard],
   ['coupons', 'Mã giảm giá', TicketPercent],
@@ -100,6 +103,8 @@ export default function Admin() {
             <Returns />
           ) : selected === 'orders' ? (
             <AdminOrders />
+          ) : selected === 'customers' ? (
+            <Customers />
           ) : selected === 'coupons' ? (
             <Coupons />
           ) : (

@@ -71,7 +71,6 @@ def login(
         raise HTTPException(403, "EMAIL_NOT_VERIFIED")
     if replacement is not None:
         user.password_hash = replacement
-        session.commit()
     return create_token(session, user, response)
 
 

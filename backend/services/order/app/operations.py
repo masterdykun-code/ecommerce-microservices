@@ -70,11 +70,14 @@ def admin_orders(
     status: str | None = Query(default=None, max_length=30),
     fulfillment: str | None = Query(default=None, max_length=20),
     search: str | None = Query(default=None, max_length=120),
+    customer_id: UUID | None = Query(default=None),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
     session: Session = Depends(get_session),
 ):
     statement = select(Order)
+    if customer_id is not None:
+        statement = statement.where(Order.customer_id == customer_id)
     if status:
         statement = statement.where(Order.status == status)
     if fulfillment:

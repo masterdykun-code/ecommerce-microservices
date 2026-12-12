@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   ChevronDown,
@@ -38,6 +39,8 @@ function DeliveryBadge({ order }) {
 }
 export default function AdminOrders() {
   const { session, report } = useStore();
+  const [params, setParams] = useSearchParams();
+  const customerId = params.get('customer_id');
   const [orders, setOrders] = useState([]),
     [draft, setDraft] = useState(emptyFilters),
     [filters, setFilters] = useState(emptyFilters);
@@ -52,13 +55,14 @@ export default function AdminOrders() {
     [more, setMore] = useState(false);
   const sequence = useRef(0),
     detailSequence = useRef(0);
-  const filtered = Boolean(filters.status || filters.fulfillment || filters.search);
+  const filtered = Boolean(customerId || filters.status || filters.fulfillment || filters.search);
   async function load(start = offset) {
     const current = ++sequence.current;
     setLoading(true);
     setError('');
     try {
       const query = new URLSearchParams({ offset: start, limit: 20 });
+      if (customerId) query.set('customer_id', customerId);
       if (filters.status) query.set('status', filters.status);
       if (filters.fulfillment) query.set('fulfillment', filters.fulfillment);
       if (filters.search.trim()) query.set('search', filters.search.trim());
@@ -81,7 +85,7 @@ export default function AdminOrders() {
       sequence.current += 1;
       detailSequence.current += 1;
     };
-  }, [filters, session.token]);
+  }, [customerId, filters, session.token]);
   async function inspect(order) {
     const current = ++detailSequence.current;
     setSelected(order);
@@ -144,6 +148,16 @@ export default function AdminOrders() {
           Làm mới
         </Button>
       </div>
+      {customerId && (
+        <div className="customer-order-filter">
+          <span>
+            Đơn của khách <strong>#{customerId.slice(0, 8).toUpperCase()}</strong>
+          </span>
+          <Link className="text-link" to="/quan-ly?tab=customers">
+            Về danh sách khách hàng
+          </Link>
+        </div>
+      )}
       <form
         className="admin-orders-filters"
         onSubmit={(event) => {
@@ -218,6 +232,7 @@ export default function AdminOrders() {
               onClick={() => {
                 setDraft(emptyFilters);
                 setFilters({ ...emptyFilters });
+                if (customerId) setParams({ tab: 'orders' });
               }}
             >
               <X size={13} />

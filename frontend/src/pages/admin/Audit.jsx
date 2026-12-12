@@ -26,6 +26,8 @@ const labels = {
   REVIEW_REPLIED: 'Phản hồi đánh giá',
   REVIEW_REPLY_DELETED: 'Xóa phản hồi',
   REVIEW_DELETED: 'Xóa đánh giá',
+  CUSTOMER_LOCKED: 'Khóa tài khoản khách hàng',
+  CUSTOMER_UNLOCKED: 'Mở khóa tài khoản khách hàng',
 };
 export default function Audit() {
   const { session } = useStore();
@@ -39,6 +41,7 @@ export default function Audit() {
       ['products', 'Sản phẩm'],
       ['orders', 'Đơn hàng'],
       ['reviews', 'Đánh giá'],
+      ['auth', 'Khách hàng'],
     ];
     const results = await Promise.allSettled(
       sources.map(async ([path, source]) =>

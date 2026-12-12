@@ -1072,6 +1072,42 @@
 .admin-orders-page .console-page-title {
   margin-bottom: 24px;
 }
+.admin-orders-filters.customer-filters {
+  grid-template-columns: minmax(180px, 1fr) 170px auto;
+}
+.admin-customers-page .admin-table {
+  min-width: 660px;
+}
+.customer-account {
+  max-width: 240px;
+  overflow-wrap: anywhere;
+}
+.customer-actions,
+.customer-order-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.customer-actions .text-link,
+.customer-order-filter .text-link {
+  white-space: nowrap;
+}
+.customer-order-filter {
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding: 10px 16px;
+  background: #f4f5ed;
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .admin-orders-filters.customer-filters {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .customer-filters > label:first-child {
+    grid-column: 1 / -1;
+  }
+}
 .admin-orders-page .console-page-title h1 {
   margin: 7px 0 9px;
 }

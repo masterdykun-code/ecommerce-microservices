@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.admin_customers import router as admin_customers_router
 from app.routers import router
 
 
@@ -11,6 +12,7 @@ app = FastAPI(
     version="1.0.0",
 )
 app.include_router(router)
+app.include_router(admin_customers_router)
 
 
 @app.exception_handler(RequestValidationError)

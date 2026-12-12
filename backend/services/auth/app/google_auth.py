@@ -92,7 +92,7 @@ def identity(request, payload):
 
 
 def google_user(session, subject, email):
-    user = session.scalar(select(User).where(User.google_sub == subject))
+    user = session.scalar(select(User).where(User.google_sub == subject).with_for_update())
     if user is None:
         if session.scalar(select(User.id).where(User.email == email)) is not None:
             raise HTTPException(

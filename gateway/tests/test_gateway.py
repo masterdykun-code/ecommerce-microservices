@@ -13,6 +13,8 @@ from testsupport.gateway import nginx_prefix, running_gateway
     ("POST", "/auth/password/request-code", "auth"), ("POST", "/auth/password/reset", "auth"), ("POST", "/auth/password/verify-code", "auth"), ("PATCH", "/auth/me", "auth"),
     ("GET", "/auth/google/config", "auth"), ("POST", "/auth/google", "auth"), ("POST", "/auth/google/link", "auth"),
     ("POST", "/auth/logout", "auth"), ("POST", "/auth/logout-all", "auth"),
+    ("GET", "/auth/admin/customers?active=false", "auth"), ("GET", "/auth/admin/audit", "auth"),
+    ("PATCH", "/auth/admin/customers/70a5858d-e7c9-4c4e-911b-ea93b2dc6adb/status", "auth"),
     ("POST", "/products/media", "product"), ("GET", "/orders/admin/list", "order"),
     ("GET", "/products?search=keyboard&limit=2", "product"),
     ("PATCH", "/products/42/stock", "product"),

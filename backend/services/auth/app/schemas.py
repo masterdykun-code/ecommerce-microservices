@@ -9,6 +9,7 @@ from pydantic import (
     EmailStr,
     Field,
     SecretStr,
+    StrictBool,
     field_validator,
     model_validator,
 )
@@ -50,6 +51,30 @@ class TokenRead(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
     expires_in: int
+
+
+class AdminCustomerRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    full_name: str | None
+    phone: str | None
+    is_active: bool
+    is_email_verified: bool
+    created_at: datetime
+
+
+class AdminCustomerPage(BaseModel):
+    items: list[AdminCustomerRead]
+    has_more: bool
+
+
+class CustomerStatusUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    is_active: StrictBool
+    reason: str = Field(min_length=5, max_length=300)
 
 
 class EmailRequest(BaseModel):

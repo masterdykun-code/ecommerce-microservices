@@ -413,7 +413,6 @@ export default function Product() {
         <div className="detail-copy">
           <p className="eyebrow">{product.category || 'ĐỒ DÙNG HẰNG NGÀY'}</p>
           <h1>{product.name}</h1>
-          {product.sku && <p className="muted product-sku">Mã sản phẩm: {product.sku}</p>}
           <div className="detail-price">{money(product.price)}</div>
           <p className="detail-description">
             {product.description || 'Một lựa chọn cho góc nhà và nhịp sống hằng ngày của bạn.'}

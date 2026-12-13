@@ -69,7 +69,7 @@ def handler_for(state):
 @pytest.fixture(scope="module")
 def upstreams():
     servers, threads, states, addresses = [], [], {}, {}
-    for name in ("auth", "product", "cart", "order", "payment", "review"):
+    for name in ("auth", "product", "cart", "order", "payment", "payment_ipn", "review"):
         state = SimpleNamespace(name=name, calls=[], status=200, mode=None)
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler_for(state))
         server.daemon_threads = True

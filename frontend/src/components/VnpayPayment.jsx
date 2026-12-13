@@ -79,12 +79,15 @@ export default function VnpayPayment({ initialOrder, configured = true, onLeave 
       if (result.payment_url && result.status === 'PENDING')
         window.location.assign(vnpayRedirect(result.payment_url));
       else {
-        update(
-          await request(`/orders/${order.id}/payment-sync`, { method: 'POST', token, body: {} }),
-        );
-        if (result.status === 'PENDING')
+        const current = await request(`/orders/${order.id}/payment-sync`, {
+          method: 'POST',
+          token,
+          body: {},
+        });
+        update(current);
+        if (active.current && result.status === 'PENDING' && current.status === 'PAYMENT_PENDING')
           setError(
-            'Phiên thanh toán đã hết hạn. Hệ thống đang đối soát; bạn có thể kiểm tra lại kết quả sau.',
+            'Đã hết thời gian mở phiên VNPAY. Mộc vẫn đang kiểm tra giao dịch này. Nếu bạn đã thanh toán, hãy đợi kết quả cho đơn hiện tại.',
           );
       }
     } catch (failure) {

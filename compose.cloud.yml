@@ -35,6 +35,9 @@ services:
   payment-service:
     environment:
       APP_ENV: "production"
+  payment-ipn:
+    environment:
+      APP_ENV: "production"
   gateway:
     environment:
       TRUSTED_PROXY_CIDR: ${BACKEND_SUBNET:-172.30.10.0/24}

@@ -40,6 +40,11 @@ upstream payment_backend {
     server ${PAYMENT_UPSTREAM} resolve;
     keepalive 8;
 }
+upstream payment_ipn_backend {
+    zone payment_ipn_backend 64k;
+    server ${PAYMENT_IPN_UPSTREAM} resolve;
+    keepalive 4;
+}
 upstream review_backend {
     zone review_backend 64k;
     server ${REVIEW_UPSTREAM} resolve;
@@ -191,6 +196,7 @@ server {
         proxy_pass http://order_backend;
     }
     location /orders/ { proxy_pass http://order_backend/orders/; }
+    location = /payments/vnpay/ipn { proxy_pass http://payment_ipn_backend; }
     location = /payments { proxy_pass http://payment_backend/payments; }
     location /payments/ { proxy_pass http://payment_backend/payments/; }
     location = /reviews { proxy_pass http://review_backend/reviews; }

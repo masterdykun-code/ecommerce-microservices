@@ -59,53 +59,76 @@ def live_services(tmp_path_factory, request):
     ports = {name: unused_port() for name in ("auth", "product", "cart", "payment", "order", "review")}
     urls = {name: f"http://127.0.0.1:{port}" for name, port in ports.items()}
     paths = {name: temp / f"{name}.sqlite" for name in ports}
-    processes, logs = [], []
+    if request.param == "gateway" and getattr(request.module, "PAYMENT_TEST_PROVIDER", None) == "vnpay_sandbox":
+        ports["payment_ipn"] = unused_port()
+        urls["payment_ipn"] = f"http://127.0.0.1:{ports['payment_ipn']}"
+    processes, logs = {}, []
     mailbox = MailServer(temp/"mail.jsonl",require_code=not getattr(request.module,"ORDER_EMAIL_TEST_ENABLED",False))
     paths["mail"] = mailbox.path
+    def start_service(name):
+        service = "payment" if name == "payment_ipn" else name
+        env = dict(os.environ, DATABASE_URL=f"sqlite+pysqlite:///{paths[service].as_posix()}",
+                   PRODUCT_SERVICE_URL=urls["product"], CART_SERVICE_URL=urls["cart"],
+                   PAYMENT_SERVICE_URL=urls["payment"], INTERNAL_API_TOKEN="integration-test-token",
+                   ORDER_SERVICE_URL=urls["order"],
+                   ORDER_EMAIL_ENABLED="true" if getattr(request.module,"ORDER_EMAIL_TEST_ENABLED",False) else "false",
+                   PAYMENT_PROVIDER=getattr(request.module,"PAYMENT_TEST_PROVIDER","mock"),
+                   VNPAY_TMN_CODE="INTEGRATION", VNPAY_HASH_SECRET="integration-sandbox-secret-only",
+                   VNPAY_RETURN_URL="http://localhost:8080/thanh-toan/ket-qua",
+                   JWT_SECRET_KEY="integration-jwt-secret-key-at-least-32-bytes-long",
+                   JWT_ISSUER="cloud-ecommerce-auth", JWT_AUDIENCE="cloud-ecommerce",
+                   SERVICE_TIMEOUT_SECONDS="2", CATALOG_TIMEOUT_SECONDS="2",
+                   EMAIL_VERIFICATION_REQUIRED="true", REQUIRE_SHIPPING_ADDRESS="false", REQUIRE_ACCOUNT_PHONE="true" if request.module.__name__.endswith("test_browser") else "false", APP_ENV="development", AUTH_SERVICE_URL=urls["auth"],
+                   SMTP_HOST="127.0.0.1", SMTP_PORT=str(mailbox.port), SMTP_FROM="shop@example.com", SMTP_STARTTLS="false", SMTP_SSL="false", MEDIA_ROOT=str(temp/"uploads"),
+                   AUTH_SESSION_CHECK_URL="" if service == "auth" else urls["auth"]+"/internal/auth/introspect")
+        log = open(temp / f"{name}.log", "w+", encoding="utf-8")
+        logs.append(log)
+        bootstrap = BOOTSTRAP if name != "payment_ipn" else (
+            "import sys, uvicorn\n"
+            "uvicorn.run('app.ipn_main:app', host='127.0.0.1', port=int(sys.argv[1]), log_level='warning')"
+        )
+        process = subprocess.Popen(
+            [sys.executable, "-c", bootstrap, str(ports[name]), service],
+            cwd=root / service, env=env, stdout=log, stderr=subprocess.STDOUT,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        processes[name] = process
+        deadline = time.monotonic() + 15
+        ready = False
+        with httpx.Client(timeout=0.5, trust_env=False) as probe:
+            while process.poll() is None and time.monotonic() < deadline:
+                try:
+                    ready = probe.get(f"{urls[name]}/health").status_code == 200
+                except httpx.RequestError:
+                    pass
+                if ready:
+                    break
+                time.sleep(0.1)
+        if not ready:
+            log.flush()
+            log.seek(0)
+            pytest.fail(f"{name} did not start: {log.read()}")
+
+    def stop_service(name):
+        process = processes[name]
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
     try:
         for name in ports:
-            env = dict(os.environ, DATABASE_URL=f"sqlite+pysqlite:///{paths[name].as_posix()}",
-                       PRODUCT_SERVICE_URL=urls["product"], CART_SERVICE_URL=urls["cart"],
-                       PAYMENT_SERVICE_URL=urls["payment"], INTERNAL_API_TOKEN="integration-test-token",
-                       ORDER_SERVICE_URL=urls["order"],
-                       ORDER_EMAIL_ENABLED="true" if getattr(request.module,"ORDER_EMAIL_TEST_ENABLED",False) else "false",
-                       PAYMENT_PROVIDER=getattr(request.module,"PAYMENT_TEST_PROVIDER","mock"),
-                       VNPAY_TMN_CODE="INTEGRATION", VNPAY_HASH_SECRET="integration-sandbox-secret-only",
-                       VNPAY_RETURN_URL="http://localhost:8080/thanh-toan/ket-qua",
-                       JWT_SECRET_KEY="integration-jwt-secret-key-at-least-32-bytes-long",
-                       JWT_ISSUER="cloud-ecommerce-auth", JWT_AUDIENCE="cloud-ecommerce",
-                       SERVICE_TIMEOUT_SECONDS="2", CATALOG_TIMEOUT_SECONDS="2",
-                       EMAIL_VERIFICATION_REQUIRED="true", REQUIRE_SHIPPING_ADDRESS="false", REQUIRE_ACCOUNT_PHONE="true" if request.module.__name__.endswith("test_browser") else "false", APP_ENV="development", AUTH_SERVICE_URL=urls["auth"],
-                       SMTP_HOST="127.0.0.1", SMTP_PORT=str(mailbox.port), SMTP_FROM="shop@example.com", SMTP_STARTTLS="false", SMTP_SSL="false", MEDIA_ROOT=str(temp/"uploads"),
-                       AUTH_SESSION_CHECK_URL="" if name == "auth" else urls["auth"]+"/internal/auth/introspect")
-            log = open(temp / f"{name}.log", "w+", encoding="utf-8")
-            logs.append(log)
-            process = subprocess.Popen(
-                [sys.executable, "-c", BOOTSTRAP, str(ports[name]), name],
-                cwd=root / name, env=env, stdout=log, stderr=subprocess.STDOUT,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
-            processes.append(process)
-            deadline = time.monotonic() + 15
-            ready = False
-            with httpx.Client(timeout=0.5, trust_env=False) as probe:
-                while process.poll() is None and time.monotonic() < deadline:
-                    try:
-                        ready = probe.get(f"{urls[name]}/health").status_code == 200
-                    except httpx.RequestError:
-                        pass
-                    if ready:
-                        break
-                    time.sleep(0.1)
-            if not ready:
-                log.flush()
-                log.seek(0)
-                pytest.fail(f"{name} did not start: {log.read()}")
+            start_service(name)
         with httpx.Client(timeout=5, trust_env=False) as http:
             http.test_mailbox = mailbox.messages
             http.test_smtp_port = mailbox.port
             http.test_deliveries = mailbox.deliveries
             http.test_internal_urls = dict(urls)
+            http.test_stop_service = stop_service
+            http.test_start_service = start_service
             if request.param == "gateway":
                 upstreams = {name: f"127.0.0.1:{port}" for name, port in ports.items()}
                 with running_gateway(nginx_prefix(temp / "nginx"), unused_port(), upstreams) as gateway_url:
@@ -114,14 +137,8 @@ def live_services(tmp_path_factory, request):
                 yield http, urls, paths
     finally:
         mailbox.close()
-        for process in reversed(processes):
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
+        for name in reversed(processes):
+            stop_service(name)
         for log in logs:
             log.close()
 

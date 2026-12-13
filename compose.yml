@@ -1,3 +1,18 @@
+x-payment-environment: &payment-environment
+  DATABASE_URL: postgresql+psycopg://${PAYMENT_DB_USER:-payments}:${PAYMENT_DB_PASSWORD:-payment_dev_password}@payment-db:5432/${PAYMENT_DB_NAME:-payment_db}
+  APP_ENV: ${APP_ENV:-development}
+  PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-vnpay_sandbox}
+  VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+  VNPAY_PAYMENT_URL: ${VNPAY_PAYMENT_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+  VNPAY_QUERY_URL: ${VNPAY_QUERY_URL:-https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+  VNPAY_LEGACY_TMN_CODE: ${VNPAY_LEGACY_TMN_CODE:-}
+  VNPAY_LEGACY_HASH_SECRET: ${VNPAY_LEGACY_HASH_SECRET:-}
+  VNPAY_LEGACY_PAYMENT_URL: ${VNPAY_LEGACY_PAYMENT_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+  VNPAY_LEGACY_QUERY_URL: ${VNPAY_LEGACY_QUERY_URL:-https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
+  VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+  VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-http://localhost:8080/thanh-toan/ket-qua}
+  VNPAY_QUERY_IP_ADDR: ${VNPAY_QUERY_IP_ADDR:-}
+
 x-jwt-environment: &jwt-environment
   JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-demo-jwt-secret-change-before-deployment}
   JWT_ISSUER: cloud-ecommerce-auth
@@ -175,25 +190,11 @@ services:
   payment-service:
     <<: *service-defaults
     networks: [backend, payment_db]
-    build:
+    build: &payment-build
       context: .
       dockerfile: backend/services/payment/Dockerfile
     environment:
-      <<: *jwt-environment
-      DATABASE_URL: postgresql+psycopg://${PAYMENT_DB_USER:-payments}:${PAYMENT_DB_PASSWORD:-payment_dev_password}@payment-db:5432/${PAYMENT_DB_NAME:-payment_db}
-      APP_ENV: ${APP_ENV:-development}
-      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-vnpay_sandbox}
-      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
-      VNPAY_PAYMENT_URL: ${VNPAY_PAYMENT_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
-      VNPAY_QUERY_URL: ${VNPAY_QUERY_URL:-https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
-      VNPAY_LEGACY_TMN_CODE: ${VNPAY_LEGACY_TMN_CODE:-}
-      VNPAY_LEGACY_HASH_SECRET: ${VNPAY_LEGACY_HASH_SECRET:-}
-      VNPAY_LEGACY_PAYMENT_URL: ${VNPAY_LEGACY_PAYMENT_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
-      VNPAY_LEGACY_QUERY_URL: ${VNPAY_LEGACY_QUERY_URL:-https://sandbox.vnpayment.vn/merchant_webapi/api/transaction}
-      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
-      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-http://localhost:8080/thanh-toan/ket-qua}
-      VNPAY_QUERY_IP_ADDR: ${VNPAY_QUERY_IP_ADDR:-}
-      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local-demo-internal-token}
+      <<: [*payment-environment, *jwt-environment]
     expose:
       - "8000"
     depends_on:
@@ -205,6 +206,23 @@ services:
       timeout: 3s
       retries: 5
       start_period: 20s
+
+  payment-ipn:
+    <<: *service-defaults
+    networks: [backend, payment_db]
+    build: *payment-build
+    command: [uvicorn, app.ipn_main:app, --host, 0.0.0.0, --port, "8000", --no-access-log]
+    environment:
+      <<: *payment-environment
+    expose: ["8000"]
+    depends_on:
+      payment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   auth-db:
     <<: *service-defaults

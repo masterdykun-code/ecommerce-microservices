@@ -13,7 +13,7 @@ docker compose exec gateway nginx -t
 Invoke-RestMethod http://localhost:8080/health
 ```
 
-Compose mặc định chỉ publish gateway trên `127.0.0.1:8080`; các service và PostgreSQL không publish cổng. Compose cơ bản có 15 container: 6 API, 6 database, gateway và 2 worker. Overlay monitoring thêm Prometheus, Grafana và Alertmanager. Admin vẫn được tạo bằng `docker compose exec auth-service python -m app.create_admin --email admin@example.com`.
+Compose mặc định chỉ publish gateway trên `127.0.0.1:8080`; các service và PostgreSQL không publish cổng. Compose cơ bản có 16 container gồm 6 API nghiệp vụ, 1 API nhận IPN thuộc Payment, 6 database, gateway và 2 worker. Overlay monitoring thêm Prometheus, Grafana và Alertmanager. Admin vẫn được tạo bằng `docker compose exec auth-service python -m app.create_admin --email admin@example.com`.
 
 | Đường dẫn công khai | Backend | Swagger | Health của service |
 |---|---|---|---|
@@ -21,6 +21,7 @@ Compose mặc định chỉ publish gateway trên `127.0.0.1:8080`; các service
 | `/products`, `/products/...` | Product | `/docs/product` | `/health/product` |
 | `/cart`, `/cart/...` | Cart | `/docs/cart` | `/health/cart` |
 | `/orders`, `/orders/...` | Order | `/docs/order` | `/health/order` |
+| `/payments/vnpay/ipn` | API nhận IPN của Payment | — | — |
 | `/payments`, `/payments/...` | Payment | `/docs/payment` | `/health/payment` |
 | `/reviews`, `/reviews/...` | Review | `/docs/review` | `/health/review` |
 

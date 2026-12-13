@@ -38,6 +38,7 @@ class Lab:
         (self.directory/".env").write_text("\n".join(k+"="+v for k,v in env.items())+"\n", encoding="utf-8")
         override = {"services": {name+"-service": {"image": "ecommerce-microservices-"+name+"-service", "build": None} for name in NAMES}}
         override["services"].update({"gateway": {"image": "ecommerce-microservices-gateway", "build": None},
+                                    "payment-ipn": {"image": "ecommerce-microservices-payment-service", "build": None},
                                     "order-worker": {"image": "ecommerce-microservices-order-worker", "build": None},
                                     "notification-worker": {"image":"ecommerce-microservices-notification-worker","build":None}})
         (self.directory/"images.json").write_text(json.dumps(override), encoding="utf-8")

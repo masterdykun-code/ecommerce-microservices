@@ -45,6 +45,12 @@ services:
     pids_limit: 256
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
+  payment-ipn:
+    cpus: 0.5
+    mem_limit: 192m
+    pids_limit: 128
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
   payment-db:
     cpus: 1.0
     mem_limit: 256m

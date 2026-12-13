@@ -35,8 +35,16 @@ if args.cloud:
     from urllib.parse import urlsplit
     payment = config["services"]["payment-service"]["environment"]
     if any(config["services"][name].get("environment", {}).get("PAYMENT_PROVIDER") != "vnpay_sandbox"
-           for name in ("payment-service", "order-service", "order-worker")):
+           for name in ("payment-service", "payment-ipn", "order-service", "order-worker")):
         issues.append("Public payment requires VNPAY Sandbox; mock is development-only")
+    receiver = config["services"]["payment-ipn"]
+    receiver_env = receiver.get("environment", {})
+    matching_keys = ("DATABASE_URL", "VNPAY_TMN_CODE", "VNPAY_HASH_SECRET",
+                     "VNPAY_LEGACY_TMN_CODE", "VNPAY_LEGACY_HASH_SECRET")
+    if any(receiver_env.get(key) != payment.get(key) for key in matching_keys):
+        issues.append("Payment IPN receiver must use the same database and signing settings as Payment")
+    if receiver.get("ports"):
+        issues.append("Payment IPN receiver must be exposed only through the gateway")
     if not payment.get("VNPAY_TMN_CODE") or not payment.get("VNPAY_HASH_SECRET"):
         issues.append("Configure VNPAY_TMN_CODE and VNPAY_HASH_SECRET")
     for key, path in (("VNPAY_PAYMENT_URL", "/paymentv2/vpcpay.html"),
@@ -89,7 +97,7 @@ if args.cloud:
             issues.append(name+": database network must be internal")
         if config["services"][name+"-db"].get("ports"):
             issues.append(name+": database must not publish a host port")
-    for name in ("gateway", "order-worker", "notification-worker", *(n+"-service" for n in ("auth", "product", "cart", "order", "payment", "review"))):
+    for name in ("gateway", "order-worker", "notification-worker", "payment-ipn", *(n+"-service" for n in ("auth", "product", "cart", "order", "payment", "review"))):
         service = config["services"][name]
         if not service.get("mem_limit") or not service.get("cpus"):
             issues.append(name+": CPU and memory limits required")

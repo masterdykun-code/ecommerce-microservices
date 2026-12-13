@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 IS_WINDOWS = os.name == "nt"
 NAMES = ("auth", "product", "cart", "order", "payment", "review")
 FILES = ("compose.yml", "compose.cloud.yml", "compose.resources.yml", "compose.monitoring.yml", "compose.release.yml")
-WRITERS = ("edge", "gateway", "order-worker", "notification-worker", *(name+"-service" for name in NAMES))
+WRITERS = ("edge", "gateway", "order-worker", "notification-worker", "payment-ipn", *(name+"-service" for name in NAMES))
 
 
 def validate(tag, prefix):
@@ -90,7 +90,11 @@ def main():
             if args.action == "rollback":
                 if not target.get("images"):
                     raise ValueError("Previous release has no recorded image digests")
-                save(pins_path, {"services": target["images"]})
+                images = dict(target["images"])
+                if "payment-ipn" not in images:
+                    # Older releases receive IPN on the primary Payment API.
+                    images["payment-ipn"] = {**images["payment-service"], "scale": 0}
+                save(pins_path, {"services": images})
                 compose(["pull", "--quiet"])
             else:
                 compose(["pull", "--quiet"], pinned=False)
@@ -102,6 +106,7 @@ def main():
                     if not digest:
                         raise ValueError("Registry digest missing for "+name)
                     images[name+"-service" if name != "gateway" else name] = {"image": digest}
+                images["payment-ipn"] = images["payment-service"]
                 images["order-worker"] = images["order-service"]
                 images["notification-worker"] = images["order-service"]
                 target["images"] = images

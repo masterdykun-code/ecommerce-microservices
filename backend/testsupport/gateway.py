@@ -50,6 +50,7 @@ def running_gateway(prefix: Path, listen_port: int, upstreams: dict[str, str], *
         "AUTH_RATE_LIMIT": rate, "UPSTREAM_READ_TIMEOUT": timeout,
         **{f"{name.upper()}_UPSTREAM": address for name, address in upstreams.items()},
     }
+    settings.setdefault("PAYMENT_IPN_UPSTREAM", settings["PAYMENT_UPSTREAM"])
     # The include path's quotes must surround the complete filename, not just its directory.
     template = (ROOT / "gateway/nginx.conf.template").read_text(encoding="utf-8")
     template = template.replace('${GATEWAY_CONFIG_DIR}/proxy-common.conf', '"${GATEWAY_CONFIG_DIR}/proxy-common.conf"')

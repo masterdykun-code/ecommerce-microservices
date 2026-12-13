@@ -22,6 +22,7 @@ from testsupport.gateway import nginx_prefix, running_gateway
     ("GET", "/cart", "cart"), ("PUT", "/cart/items/42", "cart"),
     ("POST", "/orders/checkout", "order"), ("POST", "/orders/some-order/pay", "order"),
     ("GET", "/payments/some-payment", "payment"),
+    ("GET", "/payments/vnpay/ipn?vnp_TxnRef=sandbox-test", "payment_ipn"),
     ("POST", "/reviews", "review"), ("GET", "/reviews/summary?product_id=42", "review"),
     ("PATCH", "/reviews/some-review", "review"),
 ])
@@ -85,7 +86,7 @@ def test_swagger_and_openapi_select_the_right_service(service, gateway):
 def test_gateway_health_is_liveness_and_service_health_is_proxied(gateway):
     client, states, addresses, prefix, port = gateway
     assert client.get("/health").json() == {"status": "ok", "service": "gateway"}
-    for service in states:
+    for service in ("auth", "product", "cart", "order", "payment", "review"):
         assert client.get(f"/health/{service}").json()["service"] == service
     assert client.get("/unknown").status_code == 404
 
@@ -142,6 +143,15 @@ def test_upstream_disconnect_or_timeout_returns_503_without_replaying_post(mode,
     states["order"].mode = None
     retry = client.post("/orders/checkout", json={}, headers={"Idempotency-Key": "one-checkout"})
     assert retry.status_code == 200 and len(states["order"].calls) == 2
+
+
+def test_ipn_can_arrive_when_the_payment_api_is_unavailable(gateway):
+    client, states, *_ = gateway
+    states["payment"].mode = "close"
+    assert client.get("/payments/config").status_code == 503
+    callback = client.get("/payments/vnpay/ipn?vnp_TxnRef=sandbox-test")
+    assert callback.status_code == 200 and callback.json()["service"] == "payment_ipn"
+    assert len(states["payment"].calls) == len(states["payment_ipn"].calls) == 1
 
 
 def test_oversized_body_is_rejected_before_proxying(gateway):

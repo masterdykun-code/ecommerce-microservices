@@ -17,6 +17,7 @@ def cloud_configuration():
     for name in ('order-service','order-worker','payment-service'):
         services[name].setdefault('environment', {})['PAYMENT_PROVIDER'] = 'vnpay_sandbox'
     services['payment-service']['environment'].update(VNPAY_TMN_CODE='TESTSHOP', VNPAY_HASH_SECRET='test-key-only', VNPAY_RETURN_URL='https://example.com/thanh-toan/ket-qua')
+    services['payment-ipn'] = {**services['payment-service'], 'environment': dict(services['payment-service']['environment'])}
     services['auth-service']['environment'] = {
         'AUTH_COOKIE_SECURE':'true', 'SMTP_HOST':'smtp.example.com', 'SMTP_FROM':'shop@example.com',
         'SMTP_STARTTLS':'true', 'SMTP_SSL':'false', 'EMAIL_VERIFICATION_REQUIRED':'true', 'GOOGLE_CLIENT_ID':'public-client-id'}

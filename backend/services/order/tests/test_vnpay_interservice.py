@@ -80,6 +80,44 @@ def test_gateway_callback_and_worker_verify_payment_order_inventory_and_cart(suc
     assert row(paths["product"],"SELECT stock FROM products WHERE id=?",(product["id"],))==(stock,)
 
 
+def test_callback_survives_payment_api_restart_and_worker_commits_order(live_services):
+    http, urls, paths = live_services
+    if "payment_ipn" not in urls:
+        pytest.skip("This scenario requires gateway and a separate IPN process")
+    _, _, product, order, record = setup_order(http, urls)
+    order_id = UUID(order["id"]).hex
+    params = notification(record)
+    http.test_stop_service("payment")
+    try:
+        assert http.get(urls["payment"] + "/health/payment").status_code == 503
+        assert http.get(urls["product"] + "/health/product").status_code == 200
+        result = http.get(urls["payment"] + "/payments/vnpay/ipn", params=params)
+        assert result.status_code == 200 and result.json()["RspCode"] == "00"
+        assert row(paths["payment"], "SELECT status FROM payments WHERE order_id=?", (order_id,)) == ("SUCCEEDED",)
+        assert row(paths["order"], "SELECT status FROM orders WHERE id=?", (order_id,)) == ("PAYMENT_PENDING",)
+        assert row(paths["product"], "SELECT status FROM inventory_reservations WHERE order_id=?", (order_id,)) == ("RESERVED",)
+    finally:
+        http.test_start_service("payment")
+
+    private = http.test_internal_urls
+    engine = create_engine(f"sqlite+pysqlite:///{paths['order'].as_posix()}")
+    commerce = CommerceClient()
+    commerce.cart_url, commerce.product_url, commerce.payment_url = (
+        private["cart"], private["product"], private["payment"]
+    )
+    commerce.internal_token = "integration-test-token"
+    try:
+        run_once(sessionmaker(bind=engine, expire_on_commit=False), commerce)
+    finally:
+        commerce.close()
+        engine.dispose()
+    assert row(paths["order"], "SELECT status,payment_status FROM orders WHERE id=?", (order_id,)) == ("PAID", "SUCCEEDED")
+    assert row(paths["product"], "SELECT status FROM inventory_reservations WHERE order_id=?", (order_id,)) == ("COMMITTED",)
+    assert row(paths["product"], "SELECT stock FROM products WHERE id=?", (product["id"],)) == (4,)
+    assert http.get(urls["payment"] + "/payments/vnpay/ipn", params=params).json()["RspCode"] == "02"
+    assert row(paths["payment"], "SELECT count(*) FROM payments WHERE order_id=?", (order_id,)) == (1,)
+
+
 def test_unsigned_browser_result_never_marks_paid(live_services):
     http,urls,paths=live_services
     customer,headers,product,order,record=setup_order(http,urls)

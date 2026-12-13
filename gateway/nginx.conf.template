@@ -186,10 +186,18 @@ server {
     location = /cart { proxy_pass http://cart_backend/cart; }
     location /cart/ { proxy_pass http://cart_backend/cart/; }
     location = /orders { proxy_pass http://order_backend/orders; }
+    location ~ ^/orders/[0-9a-fA-F-]+/returns/with-images$ {
+        client_max_body_size 16m;
+        proxy_pass http://order_backend;
+    }
     location /orders/ { proxy_pass http://order_backend/orders/; }
     location = /payments { proxy_pass http://payment_backend/payments; }
     location /payments/ { proxy_pass http://payment_backend/payments/; }
     location = /reviews { proxy_pass http://review_backend/reviews; }
+    location ~ ^/reviews/([0-9a-fA-F-]+/)?with-images$ {
+        client_max_body_size 16m;
+        proxy_pass http://review_backend;
+    }
     location /reviews/ { proxy_pass http://review_backend/reviews/; }
 
     # No catch-all proxy. Normalized paths outside the public routes stay here.

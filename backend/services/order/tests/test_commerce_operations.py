@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
+from PIL import Image
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -9,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from app.clients import CommerceClient, get_commerce_client
 from app.main import app
-from app.models import Order, ReturnRequest, NotificationOutbox, AdminAudit
+from app.models import Order, ReturnPhoto, ReturnRequest, NotificationOutbox, AdminAudit
 from app.notification_admin import hold_before
 from app.notification_worker import run_once
 from conftest import CUSTOMER, OTHER_CUSTOMER
@@ -284,6 +286,50 @@ def test_return_requires_receipt_and_only_restocks_saleable_goods(
     done = action(client, refunded, "restock", restock_items=items)
     assert done["restock_status"] == ("APPLIED" if saleable else "SKIPPED")
     assert backend.products[1]["stock"] == 3 + saleable
+
+
+def test_return_evidence_is_private_and_retry_is_idempotent(client, headers, session_factory):
+    order = paid_order(client, headers)
+    with session_factory() as db:
+        saved = db.get(Order, UUID(order["id"]))
+        saved.fulfillment_status = "DELIVERED"
+        saved.delivered_at = datetime.now(timezone.utc)
+        db.commit()
+    path = f"/orders/{order['id']}/returns/with-images"
+    auth = {**headers, "Idempotency-Key": str(uuid4())}
+
+    def send(color="green", kind="RETURN"):
+        stream = BytesIO()
+        Image.new("RGB", (50, 45), color).save(stream, format="PNG")
+        return client.post(
+            path, headers=auth,
+            data={"payload": json.dumps({"kind": kind, "reason": "Product arrived damaged"})},
+            files={"images": ("photo.png", stream.getvalue() if color else b"bad", "image/png")},
+        )
+
+    assert send(kind="CANCEL").status_code == 422
+    assert send(None).status_code == 422
+    with session_factory() as db:
+        assert db.query(ReturnRequest).count() == db.query(ReturnPhoto).count() == 0
+    created = send()
+    assert created.status_code == 201, created.text
+    row = created.json()
+    assert send().json() == row
+    assert send("blue").status_code == 409
+    with session_factory() as db:
+        assert db.query(ReturnRequest).count() == db.query(ReturnPhoto).count() == 1
+    photo_id, = row["image_ids"]
+    image = f"/orders/returns/{row['id']}/images/{photo_id}"
+    assert client.get(image).status_code == 401
+    assert client.get(image, headers=authorization(OTHER_CUSTOMER)).status_code == 404
+    assert client.get(image.replace(row["id"], str(uuid4())), headers=ADMIN).status_code == 404
+    mine = client.get(image, headers=headers)
+    assert mine.headers["cache-control"] == "no-store"
+    assert Image.open(BytesIO(mine.content)).format == "WEBP"
+    assert client.get(image, headers=ADMIN).content == mine.content
+    assert client.get("/orders/returns", headers=headers).json()[0]["image_ids"] == [photo_id]
+    assert client.get("/orders/admin/returns", headers=ADMIN).json()[0]["image_ids"] == [photo_id]
+    assert action(client, row, "approve")["image_ids"] == [photo_id]
 
 
 def test_return_ownership_and_shipping_cannot_bypass_pending_cancellation(

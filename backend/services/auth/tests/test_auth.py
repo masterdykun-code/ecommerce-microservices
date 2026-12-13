@@ -10,6 +10,19 @@ from app.security import password_hash
 from testsupport.security import JWT_KEY
 
 
+def test_review_names_are_private_and_exclude_contact_details(client, credentials, session_factory):
+    user_id = client.post("/auth/register", json=credentials).json()["id"]
+    path = "/internal/auth/review-names"
+    assert client.post(path, json=[user_id]).status_code == 401
+    headers = {"X-Internal-Token": "test-internal-token"}
+    assert client.post(path, headers=headers, json=[user_id]).json() == {}
+    with session_factory() as session:
+        session.scalar(select(User)).full_name = "Nguyễn Minh An"
+        session.commit()
+    assert client.post(path, headers=headers, json=[user_id]).json() == {user_id: "Nguyễn Minh An"}
+    assert client.post(path, headers=headers, json=[user_id] * 101).status_code == 422
+
+
 def test_register_login_and_me_verify_database_password_hash_and_token(client, credentials, session_factory):
     response = client.post("/auth/register", json=credentials)
     assert response.status_code == 201

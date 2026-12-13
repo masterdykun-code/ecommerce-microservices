@@ -55,6 +55,7 @@ export function Dialog({ title, children, onClose, className = '', ariaLabel }) 
       aria-label={ariaLabel || title}
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         onClose();
       }}
       onClick={(event) => {

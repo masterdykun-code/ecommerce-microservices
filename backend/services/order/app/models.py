@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     UniqueConstraint,
@@ -337,6 +338,9 @@ class ReturnRequest(Base):
     customer_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, index=True)
     kind: Mapped[str] = mapped_column(String(10), nullable=False)
     reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    photos: Mapped[list["ReturnPhoto"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin", order_by="ReturnPhoto.position"
+    )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="REQUESTED")
     amount: Mapped[Decimal] = mapped_column(Numeric(26, 2), nullable=False)
     admin_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -357,3 +361,15 @@ class ReturnRequest(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+
+
+class ReturnPhoto(Base):
+    __tablename__ = "return_photos"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    return_id: Mapped[UUID] = mapped_column(
+        ForeignKey("return_requests.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    source_hash: Mapped[str] = mapped_column(String(64))
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)

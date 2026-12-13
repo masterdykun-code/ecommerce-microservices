@@ -4,15 +4,16 @@ from datetime import datetime, timedelta, timezone
 import os
 from typing import Literal
 from uuid import UUID
-from commerce_security import get_customer_id, require_admin, Principal
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from commerce_security import get_customer_id, get_principal, require_admin, Principal
+from commerce_security.photos import PhotoForm, photo_response, prepare_photos
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.clients import CommerceClient, DependencyError, get_commerce_client
 from app.database import get_session
-from app.models import Order, ReturnRequest, OrderEvent, AdminAudit
+from app.models import Order, ReturnPhoto, ReturnRequest, OrderEvent, AdminAudit
 from app.notifications import enqueue
 from app.schemas import OrderRead
 
@@ -78,6 +79,7 @@ def present(row):
             "restock_items",
         )
     }
+    result["image_ids"] = [photo.id for photo in row.photos]
     if row.stock_returned:
         result["restock_status"] = "APPLIED"
     elif row.restock_items == []:
@@ -113,6 +115,37 @@ def own_returns(customer_id: UUID = Depends(get_customer_id), db: Session = Depe
     ]
 
 
+@router.get("/orders/returns/{return_id}/images/{image_id}", response_class=Response)
+def return_image(
+    return_id: UUID,
+    image_id: UUID,
+    principal: Principal = Depends(get_principal),
+    db: Session = Depends(get_session),
+):
+    query = (
+        select(ReturnPhoto.data)
+        .join(ReturnRequest, ReturnRequest.id == ReturnPhoto.return_id)
+        .where(ReturnPhoto.return_id == return_id, ReturnPhoto.id == image_id)
+    )
+    if principal.role != "admin":
+        query = query.where(ReturnRequest.customer_id == principal.user_id)
+    return photo_response(db.scalar(query))
+
+
+@router.post("/orders/{order_id}/returns/with-images", status_code=201)
+def return_with_images(
+    order_id: UUID,
+    key: UUID = Header(alias="Idempotency-Key"),
+    customer_id: UUID = Depends(get_customer_id),
+    form: PhotoForm = Depends(),
+    db: Session = Depends(get_session),
+):
+    payload = form.parse(ReturnCreate)
+    if payload.kind != "RETURN":
+        raise HTTPException(422, "Chỉ yêu cầu trả hàng mới có ảnh minh chứng.")
+    return _create_return(order_id, payload, key, customer_id, db, prepare_photos(form.images))
+
+
 @router.post("/orders/{order_id}/returns", status_code=201)
 def create_return(
     order_id: UUID,
@@ -121,6 +154,10 @@ def create_return(
     customer_id: UUID = Depends(get_customer_id),
     db: Session = Depends(get_session),
 ):
+    return _create_return(order_id, payload, key, customer_id, db, [])
+
+
+def _create_return(order_id, payload, key, customer_id, db, photos):
     order = db.scalar(
         select(Order)
         .where(Order.id == order_id, Order.customer_id == customer_id)
@@ -130,7 +167,11 @@ def create_return(
         raise HTTPException(404, "Không tìm thấy đơn hàng.")
     old = db.scalar(select(ReturnRequest).where(ReturnRequest.order_id == order_id))
     if old:
-        if old.kind != payload.kind or old.reason != payload.reason:
+        if (
+            old.kind != payload.kind
+            or old.reason != payload.reason
+            or [photo.source_hash for photo in old.photos] != [digest for digest, _ in photos]
+        ):
             raise HTTPException(409, "Đơn đã có yêu cầu với nội dung khác.")
         return present(old)
     if order.status != "PAID" or order.payment_status != "SUCCEEDED" or not order.payment_id:
@@ -149,6 +190,10 @@ def create_return(
         customer_id=customer_id,
         kind=payload.kind,
         reason=payload.reason,
+        photos=[
+            ReturnPhoto(position=index, source_hash=digest, data=data)
+            for index, (digest, data) in enumerate(photos)
+        ],
         status="REQUESTED",
         amount=order.total_amount,
     )

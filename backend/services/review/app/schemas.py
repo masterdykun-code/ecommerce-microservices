@@ -26,6 +26,7 @@ class ReviewCreate(CommentModel):
 
 class ReviewUpdate(CommentModel):
     rating: int | None = Field(default=None, ge=1, le=5, strict=True)
+    keep_image_ids: list[UUID] | None = Field(default=None, max_length=3)
 
     @model_validator(mode="after")
     def validate_patch(self) -> "ReviewUpdate":
@@ -33,6 +34,8 @@ class ReviewUpdate(CommentModel):
             raise ValueError("At least one field must be supplied")
         if "rating" in self.model_fields_set and self.rating is None:
             raise ValueError("rating cannot be null")
+        if "keep_image_ids" in self.model_fields_set and self.keep_image_ids is None:
+            raise ValueError("keep_image_ids cannot be null")
         return self
 
 
@@ -41,6 +44,8 @@ class ReviewRead(BaseModel):
 
     id: UUID
     customer_id: UUID
+    customer_name: str | None = None
+    image_ids: list[UUID]
     product_id: int
     rating: int
     comment: str | None

@@ -3,6 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { request, errorText } from '../lib/api';
 import { money } from '../lib/format';
 import { Button, Dialog } from './UI';
+import { PhotoPicker, ReturnPhotos, withPhotos } from './Photos';
 import { useStore } from '../Store';
 
 import { returnLabels } from '../lib/returns';
@@ -11,6 +12,7 @@ export default function OrderFollowup({ order, claim, onChanged }) {
   const store = useStore();
   const [mode, setMode] = useState(null),
     [busy, setBusy] = useState(false),
+    [photos, setPhotos] = useState([]),
     [error, setError] = useState(''),
     [policy, setPolicy] = useState(null);
   const key = useRef(null);
@@ -27,6 +29,7 @@ export default function OrderFollowup({ order, claim, onChanged }) {
   }, [mode]);
   function open(next) {
     key.current = crypto.randomUUID();
+    setPhotos([]);
     setError('');
     setMode(next);
   }
@@ -61,12 +64,18 @@ export default function OrderFollowup({ order, claim, onChanged }) {
         store.refreshOrders();
         store.refreshProducts();
       } else {
-        await request(`/orders/${order.id}/returns`, {
+        const { path, body } = withPhotos(
+          `/orders/${order.id}/returns`,
+          { kind: mode, reason: String(form.get('reason')).trim() },
+          mode === 'RETURN' ? photos : [],
+        );
+        await request(path, {
           method: 'POST',
           token: store.session.token,
           headers: { 'Idempotency-Key': key.current },
-          body: { kind: mode, reason: String(form.get('reason')).trim() },
+          body,
         });
+        setPhotos([]);
         setMode(null);
         store.notify('Đã gửi yêu cầu cho cửa hàng.');
         onChanged();
@@ -86,6 +95,7 @@ export default function OrderFollowup({ order, claim, onChanged }) {
         <div className={'return-progress return-' + claim.status.toLowerCase()}>
           <strong>{returnLabels[claim.status]}</strong>
           <p>{claim.admin_note || 'Cửa hàng sẽ cập nhật kết quả xử lý tại đây.'}</p>
+          <ReturnPhotos claim={claim} />
           {claim.status === 'REFUND_PENDING' && (
             <small>Cửa hàng đang xử lý yêu cầu hoàn tiền và sẽ cập nhật kết quả tại đây.</small>
           )}
@@ -119,7 +129,12 @@ export default function OrderFollowup({ order, claim, onChanged }) {
                 ? 'Yêu cầu hủy và hoàn tiền'
                 : 'Yêu cầu trả hàng'
           }
-          onClose={() => setMode(null)}
+          onClose={() => {
+            if (!busy) {
+              setPhotos([]);
+              setMode(null);
+            }
+          }}
         >
           <form className="form-stack" onSubmit={submit}>
             {mode === 'reorder' ? (
@@ -169,6 +184,9 @@ export default function OrderFollowup({ order, claim, onChanged }) {
                     placeholder="Mô tả lý do để cửa hàng kiểm tra…"
                   />
                 </label>
+                {mode === 'RETURN' && (
+                  <PhotoPicker photos={photos} onChange={setPhotos} evidence disabled={busy} />
+                )}
               </>
             )}
             {error && (

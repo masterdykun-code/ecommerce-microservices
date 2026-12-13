@@ -1,7 +1,8 @@
 import os
+from uuid import UUID
 
 from commerce_security import Principal, get_principal, unauthorized, bearer, require_internal_token
-from fastapi import APIRouter, Depends, HTTPException, Response, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Response, Request
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -222,6 +223,20 @@ def introspect(payload: IntrospectionRequest, session: Session = Depends(get_ses
     return inspect_token(session, payload.token.get_secret_value())
 
 
+@router.post(
+    "/internal/auth/review-names",
+    dependencies=[Depends(require_internal_token)],
+    include_in_schema=False,
+)
+def review_names(
+    customer_ids: list[UUID] = Body(min_length=1, max_length=100),
+    session: Session = Depends(get_session),
+) -> dict[UUID, str]:
+    rows = session.execute(select(User.id, User.full_name).where(User.id.in_(customer_ids)))
+    # Public attribution uses the profile name only, never the email or shipping contact.
+    return {uid: name.strip() for uid, name in rows if name and name.strip()}
+
+
 @router.post("/auth/password/verify-code")
 def verify_password_code(
     payload: CodeRequest, response: Response, session: Session = Depends(get_session)
@@ -266,8 +281,6 @@ def update_profile(
     include_in_schema=False,
 )
 def notification_contact(customer_id: str, session: Session = Depends(get_session)):
-    from uuid import UUID
-
     try:
         user_id = UUID(customer_id)
     except ValueError:

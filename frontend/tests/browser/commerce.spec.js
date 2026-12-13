@@ -134,16 +134,29 @@ test('reviews wait for delivery and returns wait for physical receipt of goods',
       .getByRole('dialog')
       .getByLabel('Lý do yêu cầu', { exact: true })
       .fill('Cần đổi lại sản phẩm, nhờ cửa hàng kiểm tra.');
+    const evidence = page.locator('input[type=file][aria-label="Ảnh minh chứng"]');
+    await evidence.setInputFiles('public/images/mug.jpg');
+    await expect(page.getByRole('button', { name: 'Gỡ ảnh 1' })).toBeVisible();
     await page
       .getByRole('dialog')
       .getByRole('button', { name: 'Gửi yêu cầu', exact: true })
       .click();
+    await expect(page.locator('.return-photos img')).toHaveJSProperty('complete', true);
+    await expect(page.locator('.return-photos img')).toHaveAttribute('src', /^blob:/);
     await admin.goto('/quan-ly?tab=returns');
     const row = admin
       .getByRole('row')
       .filter({ hasText: '#' + order.id.slice(0, 8).toUpperCase() });
     await row.getByRole('button', { name: 'Xử lý', exact: true }).click();
     const dialog = admin.getByRole('dialog');
+    await dialog.getByLabel('Ghi chú xử lý', { exact: true }).fill('Đang xem ảnh');
+    await dialog.getByRole('button', { name: 'Xem ảnh minh chứng 1' }).click();
+    await expect
+      .poll(() => admin.locator('.photo-viewer img').evaluate((img) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    await admin.keyboard.press('Escape');
+    await expect(admin.locator('.photo-viewer')).toHaveCount(0);
+    await expect(dialog.getByLabel('Ghi chú xử lý', { exact: true })).toHaveValue('Đang xem ảnh');
     await dialog
       .getByLabel('Ghi chú xử lý', { exact: true })
       .fill('Đồng ý nhận lại hàng để kiểm tra.');

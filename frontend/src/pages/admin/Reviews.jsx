@@ -4,6 +4,7 @@ import { useStore } from '../../Store';
 import { errorText, request } from '../../lib/api';
 import { date } from '../../lib/format';
 import { Button, Dialog, Stars } from '../../components/UI';
+import { ReviewPhotos } from '../../components/Photos';
 
 export default function Reviews() {
   const store = useStore();
@@ -181,15 +182,15 @@ export default function Reviews() {
             <div className="admin-review-heading">
               <div>
                 <a href={'/san-pham/' + item.product_id}>{productName(item.product_id)}</a>
+                <strong className="review-author">{item.customer_name || 'Khách của Mộc'}</strong>
                 <p>
                   <span className="verified">Khách đã mua</span> · {date(item.created_at)}
                 </p>
               </div>
               <Stars rating={item.rating} size={15} />
             </div>
-            <p className="customer-comment">
-              {item.comment || 'Khách chỉ đánh giá sao, không để lại bình luận.'}
-            </p>
+            {item.comment && <p className="customer-comment">{item.comment}</p>}
+            <ReviewPhotos review={item} />
             {item.reply_comment && (
               <div className="shop-reply">
                 <b>Phản hồi từ Mộc</b>
@@ -258,10 +259,12 @@ export default function Reviews() {
       {reply && (
         <Dialog title="Phản hồi từ cửa hàng" onClose={() => setReply(null)}>
           <p className="reply-context">
-            {productName(reply.product_id)} · {reply.rating} sao
+            {reply.customer_name || 'Khách của Mộc'} · {productName(reply.product_id)} ·{' '}
+            {reply.rating} sao
             <br />
             {reply.comment}
           </p>
+          <ReviewPhotos review={reply} />
           <form className="form-stack" onSubmit={saveReply}>
             <label>
               Nội dung phản hồi

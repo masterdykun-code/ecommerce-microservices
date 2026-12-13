@@ -70,15 +70,42 @@ test('signup, cart, paid order, repeated payment and verified review', async ({ 
   );
   await page.reload();
   await page.getByRole('link', { name: 'Viết đánh giá' }).click();
+  const profile = await page.request.patch('/auth/me', {
+    headers,
+    data: { full_name: 'Nguyễn Minh An' },
+  });
+  expect(profile.status()).toBe(200);
+  await page.reload();
   await page
     .getByLabel('Lời chia sẻ', { exact: false })
     .fill('Cốc vừa tay, giao diện mua hàng dễ dùng.');
+  const upload = page.locator('input[type=file][aria-label="Ảnh đánh giá"]');
+  await upload.setInputFiles(['public/images/mug.jpg', 'public/images/chair.jpg']);
+  await page.getByRole('button', { name: 'Gỡ ảnh 2' }).click();
   await page.getByRole('button', { name: 'Gửi đánh giá' }).click();
-  await expect(page.locator('.review-item').filter({ hasText: 'Cốc vừa tay' })).toBeVisible();
+  const card = page.locator('.review-item').filter({ hasText: 'Cốc vừa tay' });
+  await expect(card).toContainText('Nguyễn Minh An');
+  await expect(card.locator('.photo-strip img')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Sửa đánh giá' }).click();
+  await upload.setInputFiles('public/images/tray.jpg');
+  await page.getByRole('button', { name: 'Lưu thay đổi' }).click();
+  await expect(card.locator('.photo-strip img')).toHaveCount(2);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await card.getByRole('button', { name: 'Xem ảnh đánh giá 2' }).click();
+  await expect
+    .poll(() => page.locator('.photo-viewer img').evaluate((img) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.photo-viewer')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const reviews = await (await page.request.get(`/reviews?product_id=${before.id}`)).json();
   expect(reviews.find((review) => review.comment.includes('Cốc vừa tay')).verified_purchase).toBe(
     true,
   );
+  const saved = reviews.find((item) => item.comment?.includes('Cốc vừa tay'));
+  expect(saved.customer_name).toBe('Nguyễn Minh An');
+  const image = await page.request.get('/reviews/' + saved.id + '/images/' + saved.image_ids[1]);
+  expect(image.headers()['content-type']).toBe('image/webp');
 });
 test('HTTP 200 with failed payment displays failure and restores stock', async ({ page }) => {
   await page.goto('/');
@@ -316,6 +343,9 @@ test('admin coupon, discounted payment, revenue periods and store review respons
     const comment = 'Gốm đẹp, cần đóng gói kỹ hơn. ' + code;
     await page.getByRole('button', { name: '3 sao', exact: true }).click();
     await page.getByLabel('Lời chia sẻ', { exact: false }).fill(comment);
+    await page
+      .locator('input[type=file][aria-label="Ảnh đánh giá"]')
+      .setInputFiles('public/images/mug.jpg');
     await page.getByRole('button', { name: 'Gửi đánh giá', exact: true }).click();
     await expect(page.locator('.review-item').filter({ hasText: comment })).toBeVisible();
     await admin
@@ -324,6 +354,8 @@ test('admin coupon, discounted payment, revenue periods and store review respons
       .click();
     await admin.getByLabel('Lọc đánh giá theo sao').selectOption('3');
     const reviewCard = admin.locator('.admin-review-card').filter({ hasText: comment });
+    await expect(reviewCard.locator('.review-author')).toHaveText('Khách của Mộc');
+    await expect(reviewCard.locator('.photo-tile img')).toBeVisible();
     await reviewCard.getByRole('button', { name: 'Phản hồi khách' }).click();
     await admin
       .getByLabel('Nội dung phản hồi', { exact: true })

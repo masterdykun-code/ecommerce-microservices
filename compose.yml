@@ -281,6 +281,7 @@ services:
     environment:
       <<: *jwt-environment
       DATABASE_URL: postgresql+psycopg://${REVIEW_DB_USER:-reviews}:${REVIEW_DB_PASSWORD:-review_dev_password}@review-db:5432/${REVIEW_DB_NAME:-review_db}
+      AUTH_SERVICE_URL: http://auth-service:8000
       PRODUCT_SERVICE_URL: http://product-service:8000
       ORDER_SERVICE_URL: http://order-service:8000
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local-demo-internal-token}

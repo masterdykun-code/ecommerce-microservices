@@ -1517,6 +1517,7 @@ input[type='radio'] {
   margin-bottom: 15px;
 }
 .review-avatar {
+  flex-shrink: 0;
   background: var(--soft);
   border-radius: 50%;
   height: 34px;
@@ -1529,8 +1530,23 @@ input[type='radio'] {
   font-size: 17px;
 }
 .review-top b {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
+}
+.review-top,
+.review-write .form-footnote,
+.review-author {
+  overflow-wrap: anywhere;
+}
+.review-author {
+  display: block;
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.review-write .form-footnote a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .verified {
   display: flex;
@@ -1540,6 +1556,7 @@ input[type='radio'] {
   color: #82926d;
 }
 .review-top time {
+  flex-shrink: 0;
   margin-left: auto;
   color: var(--muted);
   font-size: 9px;

@@ -11,6 +11,8 @@
 | `GET /orders`, `GET /orders/{id}` | Đơn của khách đang đăng nhập |
 | `POST /orders/{id}/reorder` | Tạo đơn mới từ đơn thanh toán thất bại |
 | `POST /orders/{id}/returns` | Yêu cầu hủy/trả đơn đã thanh toán |
+| `POST /orders/{id}/returns/with-images` | Gửi yêu cầu trả hàng kèm ảnh minh chứng |
+| `GET /orders/returns/{return_id}/images/{image_id}` | Chủ đơn và admin xem ảnh minh chứng |
 | `GET /orders/returns` | Theo dõi yêu cầu của khách |
 | `GET /orders/admin/returns` | Admin xem yêu cầu |
 | `POST /orders/admin/returns/{id}/action` | Duyệt, nhận hàng, ghi nhận hoàn tiền thủ công |
@@ -28,6 +30,8 @@ API tạo đơn, đặt lại và yêu cầu hủy/trả cần `Idempotency-Key`
 - Chỉ đánh giá mới sau `DELIVERED`. Các đánh giá lịch sử vẫn được giữ.
 
 ## Hủy, trả và hoàn tiền
+
+Ảnh minh chứng là tùy chọn khi trả hàng. Nếu có ảnh, giao diện gửi `multipart/form-data` gồm `payload` là chuỗi JSON chứa `kind=RETURN`, `reason` và các tệp ở trường `images`. Mỗi yêu cầu có tối đa 3 ảnh tĩnh JPG, PNG hoặc WebP, mỗi ảnh tối đa 5 MiB và 4096 × 4096 pixel. Order lưu ảnh WebP trong bảng `return_photos` của `order_db`. Khi gửi lại cùng yêu cầu, khách cần giữ nguyên các ảnh và thứ tự. Yêu cầu hủy trước khi giao không dùng ảnh.
 
 Khách có thể yêu cầu hủy đơn đã trả tiền nhưng chưa gửi; trả hàng sau khi giao trong 7 ngày. Admin duyệt và ghi lý do. Với trả hàng, phải xác nhận đã nhận lại hàng trước khi hoàn. Bản hiện tại xử lý toàn bộ đơn và toàn bộ số tiền, gồm phí vận chuyển.
 

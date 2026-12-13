@@ -169,9 +169,11 @@ export default function Account() {
             <fieldset disabled={loading || busy}>
               <legend className="sr-only">Thông tin cá nhân</legend>
               <div className="profile-form-grid">
-                <label>
-                  Họ và tên
+                <div className="profile-field">
+                  <label htmlFor="profile-name">Họ và tên</label>
                   <input
+                    id="profile-name"
+                    aria-describedby="profile-name-info"
                     autoComplete="name"
                     name="full_name"
                     minLength={2}
@@ -180,7 +182,10 @@ export default function Account() {
                     onChange={(event) => change('full_name', event.target.value)}
                     placeholder="Tên bạn muốn Mộc gọi"
                   />
-                </label>
+                  <small id="profile-name-info" className="muted">
+                    Tên này sẽ hiển thị trên các đánh giá của bạn.
+                  </small>
+                </div>
                 <div className="profile-phone-field">
                   <label>
                     Số điện thoại

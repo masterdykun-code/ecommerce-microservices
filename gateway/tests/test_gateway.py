@@ -151,6 +151,17 @@ def test_oversized_body_is_rejected_before_proxying(gateway):
     assert not states["product"].calls
 
 
+def test_larger_body_limit_is_scoped_to_photo_uploads(gateway):
+    client, states, *_ = gateway
+    payload = b"x" * (1024 * 1024 + 1)
+    uid = "291a37de-8268-4be9-b89d-d012b0b0ab25"
+    for path in ("/reviews", f"/reviews/{uid}", f"/orders/{uid}/returns"):
+        assert client.post(path, content=payload).status_code == 413
+    for path in ("/reviews/with-images", f"/reviews/{uid}/with-images", f"/orders/{uid}/returns/with-images"):
+        assert client.post(path, content=payload).status_code == 200
+    assert len(states["review"].calls) == 2 and len(states["order"].calls) == 1
+
+
 def test_authentication_is_rate_limited_by_actual_remote_address(gateway, tmp_path):
     client, states, addresses, prefix, port = gateway
     with running_gateway(nginx_prefix(tmp_path / "limited"), unused_port(), addresses, rate="1r/m") as url:

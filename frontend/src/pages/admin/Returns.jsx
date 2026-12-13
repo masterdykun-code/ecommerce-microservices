@@ -5,6 +5,7 @@ import { request, errorText } from '../../lib/api';
 import { money, date, FULFILLMENT_STATES } from '../../lib/format';
 import { returnLabels } from '../../lib/returns';
 import { Button, Dialog } from '../../components/UI';
+import { ReturnPhotos } from '../../components/Photos';
 
 const labels = {
   approve: 'Duyệt yêu cầu',
@@ -261,6 +262,7 @@ export default function Returns() {
             <span>{selected.kind === 'CANCEL' ? 'Hủy và hoàn tiền' : 'Trả hàng và hoàn tiền'}</span>
             <strong>{returnLabels[selected.status]}</strong>
             <p>{selected.reason}</p>
+            <ReturnPhotos claim={selected} />
             <dl>
               <dt>Tổng đề nghị hoàn</dt>
               <dd>{money(selected.amount)}</dd>

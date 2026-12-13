@@ -14,6 +14,30 @@ import { useStore } from '../Store';
 import { errorText, request } from '../lib/api';
 import { date, money } from '../lib/format';
 import { Button, EmptyState, ProductCard, ProductImage, Quantity, Stars } from '../components/UI';
+import { PhotoPicker, ReviewPhotos, withPhotos } from '../components/Photos';
+
+function Reviewer({ item, user }) {
+  const mine = user?.id === item.customer_id;
+  const name = item.customer_name || (mine && user.full_name) || 'Khách của Mộc';
+  return (
+    <div className="review-top">
+      <div className="review-avatar" aria-hidden="true">
+        {name.at(0).toUpperCase()}
+      </div>
+      <div>
+        <b>{name}</b>
+        {mine && <span className="muted"> (Bạn)</span>}
+        {item.verified_purchase && (
+          <span className="verified">
+            <Check size={12} />
+            Đã mua sản phẩm
+          </span>
+        )}
+      </div>
+      <time>{date(item.created_at)}</time>
+    </div>
+  );
+}
 
 function Reviews({ product }) {
   const store = useStore();
@@ -24,6 +48,7 @@ function Reviews({ product }) {
     [myReview, setMyReview] = useState(null);
   const [rating, setRating] = useState(5),
     [comment, setComment] = useState(''),
+    [photos, setPhotos] = useState([]),
     [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -59,7 +84,6 @@ function Reviews({ product }) {
   }, [product.id, product.is_sample, version, filterRating]);
   useEffect(() => {
     let cancelled = false;
-    setMyReview(null);
     if (product.is_sample || !store.session) return;
     request('/reviews/mine?product_id=' + product.id, { token: store.session.token })
       .then((item) => {
@@ -71,23 +95,37 @@ function Reviews({ product }) {
     };
   }, [product.id, product.is_sample, store.session?.user.id, version]);
   const mine = myReview || items.find((item) => item.customer_id === store.session?.user.id);
+  function edit(item) {
+    setEditing(item?.id || null);
+    setRating(item?.rating || 5);
+    setComment(item?.comment || '');
+    setPhotos(item?.image_ids || []);
+    setError('');
+  }
   async function submit(event) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
-      await request(editing ? `/reviews/${editing}` : '/reviews', {
-        method: editing ? 'PATCH' : 'POST',
-        token: store.session.token,
-        body: {
-          ...(editing ? {} : { product_id: product.id }),
+      const { path, body } = withPhotos(
+        editing ? `/reviews/${editing}` : '/reviews',
+        {
+          ...(editing
+            ? { keep_image_ids: photos.filter((photo) => typeof photo === 'string') }
+            : { product_id: product.id }),
           rating,
           comment: comment.trim() || null,
         },
+        photos,
+      );
+      const saved = await request(path, {
+        method: editing ? 'PATCH' : 'POST',
+        token: store.session.token,
+        body,
       });
-      setEditing(null);
-      setComment('');
-      setRating(5);
+      setMyReview(saved);
+      edit(null);
       setVersion((v) => v + 1);
       store.notify('Mộc đã nhận được chia sẻ của bạn.');
     } catch (error) {
@@ -104,7 +142,10 @@ function Reviews({ product }) {
     try {
       await request(`/reviews/${item.id}`, { method: 'DELETE', token: store.session.token });
       setVersion((v) => v + 1);
-      setEditing(null);
+      if (item.customer_id === store.session.user.id) {
+        setMyReview(null);
+        edit(null);
+      }
       store.notify('Đã xóa đánh giá.');
     } catch (error) {
       setError(errorText(error));
@@ -160,7 +201,7 @@ function Reviews({ product }) {
               ))}
             </select>
           </label>
-          <span>Chia sẻ từ khách đã nhận hàng sản phẩm.</span>
+          <span>Chia sẻ từ khách đã nhận hàng.</span>
         </div>
       )}
       <div className="reviews-grid">
@@ -170,23 +211,10 @@ function Reviews({ product }) {
           ) : items.length ? (
             items.map((item) => (
               <article className="review-item" key={item.id}>
-                <div className="review-top">
-                  <div className="review-avatar">
-                    {item.customer_id === store.session?.user.id ? 'B' : 'M'}
-                  </div>
-                  <div>
-                    <b>{item.customer_id === store.session?.user.id ? 'Bạn' : 'Khách của Mộc'}</b>
-                    {item.verified_purchase && (
-                      <span className="verified">
-                        <Check size={12} />
-                        Đã mua sản phẩm
-                      </span>
-                    )}
-                  </div>
-                  <time>{date(item.created_at)}</time>
-                </div>
+                <Reviewer item={item} user={store.session?.user} />
                 <Stars rating={item.rating} />
                 {item.comment && <p>{item.comment}</p>}
+                <ReviewPhotos review={item} />
                 {item.reply_comment && (
                   <div className="shop-reply">
                     <b>Phản hồi từ Mộc</b>
@@ -197,14 +225,7 @@ function Reviews({ product }) {
                 {store.session && (
                   <div className="review-actions">
                     {item.customer_id === store.session.user.id && (
-                      <button
-                        onClick={() => {
-                          setEditing(item.id);
-                          setRating(item.rating);
-                          setComment(item.comment || '');
-                          setError('');
-                        }}
-                      >
+                      <button disabled={busy} onClick={() => edit(item)}>
                         <Pencil size={13} />
                         Sửa
                       </button>
@@ -243,7 +264,7 @@ function Reviews({ product }) {
           ) : !store.session ? (
             <>
               <h3>Kể Mộc nghe nhé.</h3>
-              <p>Đăng nhập để viết đánh giá sau khi thanh toán sản phẩm.</p>
+              <p>Đăng nhập để viết đánh giá sau khi nhận hàng.</p>
               <Button variant="outline" onClick={store.openAuth}>
                 Đăng nhập <ArrowRight size={16} />
               </Button>
@@ -253,14 +274,7 @@ function Reviews({ product }) {
               <Check size={25} />
               <h3>Cảm ơn lời chia sẻ của bạn.</h3>
               <p>Bạn đã đánh giá món đồ này. Có điều gì mới, bạn có thể sửa lại nhé.</p>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setEditing(mine.id);
-                  setRating(mine.rating);
-                  setComment(mine.comment || '');
-                }}
-              >
+              <Button variant="outline" disabled={busy} onClick={() => edit(mine)}>
                 Sửa đánh giá <Pencil size={15} />
               </Button>
             </>
@@ -290,18 +304,32 @@ function Reviews({ product }) {
                   placeholder="Món đồ này có hợp với bạn không?"
                 />
               </label>
+              <PhotoPicker
+                photos={photos}
+                onChange={setPhotos}
+                reviewId={editing}
+                disabled={busy}
+              />
+              <p className="form-footnote">
+                Đánh giá và ảnh sẽ hiển thị công khai dưới tên{' '}
+                <b>{store.session.user.full_name || 'Khách của Mộc'}</b>. Bạn có thể đổi tên trong{' '}
+                <Link to="/tai-khoan">hồ sơ cá nhân</Link>.
+              </p>
               <Button busy={busy} type="submit">
                 {editing ? 'Lưu thay đổi' : 'Gửi đánh giá'}
                 <ArrowRight size={16} />
               </Button>
               {editing && (
-                <button className="subtle-link" type="button" onClick={() => setEditing(null)}>
+                <button
+                  className="subtle-link"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => edit(null)}
+                >
                   Thôi, để lần sau
                 </button>
               )}
-              <p className="form-footnote">
-                Chỉ những tài khoản đã nhận hàng món đồ này mới có thể đánh giá.
-              </p>
+              <p className="form-footnote">Bạn có thể đánh giá sau khi đơn hàng đã giao.</p>
             </form>
           )}
         </div>
@@ -434,7 +462,7 @@ export default function Product() {
           </div>
         </div>
       </section>
-      <Reviews key={product.id} product={product} />
+      <Reviews key={product.id + ':' + (store.session?.user.id || '')} product={product} />
       {related.length > 0 && (
         <section className="related-section">
           <div className="section-heading">

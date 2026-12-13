@@ -10,6 +10,32 @@ from pydantic import BaseModel
 from app.schemas import CatalogProduct, PurchaseProof
 
 
+def review_names(customer_ids: set[UUID]) -> dict[str, str]:
+    """Fetch the current public names once per page. Reviews survive an Auth outage."""
+    url = os.getenv("AUTH_SERVICE_URL", "").rstrip("/")
+    token = os.getenv("INTERNAL_API_TOKEN", "")
+    if not url or not token or not customer_ids:
+        return {}
+    try:
+        response = httpx.post(
+            f"{url}/internal/auth/review-names",
+            json=[str(uid) for uid in customer_ids],
+            headers={"X-Internal-Token": token, **request_headers()},
+            timeout=2,
+        )
+        response.raise_for_status()
+        names = response.json()
+    except (httpx.HTTPError, ValueError):
+        return {}
+    if not isinstance(names, dict):
+        return {}
+    return {
+        uid: name.strip()
+        for uid, name in names.items()
+        if isinstance(name, str) and name.strip() and len(name) <= 120
+    }
+
+
 class PurchaseClient:
     def __init__(self, transport: httpx.BaseTransport | None = None):
         self.product_url = os.getenv("PRODUCT_SERVICE_URL", "http://localhost:8001").rstrip("/")

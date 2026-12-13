@@ -5,14 +5,16 @@ from sqlalchemy import (
     JSON,
     CheckConstraint,
     DateTime,
+    ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     UniqueConstraint,
     Uuid,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -43,9 +45,28 @@ class Review(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
 
+    photos: Mapped[list["ReviewPhoto"]] = relationship(
+        cascade="all, delete-orphan", lazy="selectin", order_by="ReviewPhoto.position"
+    )
+
+    @property
+    def image_ids(self) -> list[UUID]:
+        return [photo.id for photo in self.photos]
+
     @property
     def verified_purchase(self) -> bool:
         return self.verified_order_id is not None
+
+
+class ReviewPhoto(Base):
+    __tablename__ = "review_photos"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    review_id: Mapped[UUID] = mapped_column(
+        ForeignKey("reviews.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer)
+    data: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
 
 
 class AdminAudit(Base):
